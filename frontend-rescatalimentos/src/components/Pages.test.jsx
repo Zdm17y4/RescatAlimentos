@@ -7,7 +7,7 @@ import {
   waitFor,
 } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { apiRequest } from '../api/client.js'
+import { ApiError, apiRequest } from '../api/client.js'
 import { AuthContext } from '../context/authContext.js'
 import AdminDashboardPage from './AdminDashboardPage.jsx'
 import ComedorDashboardPage from './ComedorDashboardPage.jsx'
@@ -96,6 +96,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
 })
 
 describe('registro e inicio de sesión', () => {
@@ -315,6 +316,41 @@ describe('operaciones de comedor', () => {
       screen.getByText('Ingresa la dirección de entrega para solicitar transporte.'),
     ).toBeTruthy()
   })
+
+  it('solicita transporte con la dirección y muestra conflictos de reserva', async () => {
+    const lot = createLot()
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce(lot)
+      .mockRejectedValueOnce(
+        new ApiError('Este lote ya fue reservado.', 409),
+      )
+    renderComedor('/comedor/lote/lot-1')
+
+    await screen.findByRole('heading', { name: 'Detalle del lote' })
+    fireEvent.click(screen.getByRole('button', { name: 'Aceptar y reservar lote' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Solicitar apoyo de transporte' }))
+    fireEvent.change(screen.getByLabelText('Dirección de entrega'), {
+      target: { value: '  Comedor Central  ' },
+    })
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Confirmar reserva y transporte' }),
+    )
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Este lote ya fue reservado.',
+    )
+    expect(apiRequest).toHaveBeenLastCalledWith(
+      '/lotes/lot-1/reservas',
+      expect.objectContaining({
+        method: 'POST',
+        token: session.token,
+        body: {
+          request_transport: true,
+          delivery_address: 'Comedor Central',
+        },
+      }),
+    )
+  })
 })
 
 describe('paneles de operaciones', () => {
@@ -337,6 +373,40 @@ describe('paneles de operaciones', () => {
     await waitFor(() => {
       expect(screen.getByText('No hay cuentas pendientes de revisión.')).toBeTruthy()
     })
+  })
+
+  it('rechaza una cuenta con motivo obligatorio y conserva la solicitud si hay conflicto', async () => {
+    vi.spyOn(window, 'prompt').mockReturnValue('  Dirección inválida  ')
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce([
+        {
+          id: 'user-1',
+          email: 'comedor@example.test',
+          role: 'COMEDOR',
+          account_status: 'PENDIENTE',
+          address: null,
+        },
+      ])
+      .mockRejectedValueOnce(
+        new ApiError('La cuenta ya fue procesada.', 409),
+      )
+    renderWithAuth(<AdminDashboardPage />)
+
+    await screen.findByText('comedor@example.test')
+    fireEvent.click(screen.getByRole('button', { name: 'Rechazar' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'La cuenta ya fue procesada.',
+    )
+    expect(screen.getByText('comedor@example.test')).toBeTruthy()
+    expect(apiRequest).toHaveBeenLastCalledWith(
+      '/admin/usuarios/user-1/rechazar',
+      expect.objectContaining({
+        method: 'POST',
+        token: session.token,
+        body: { reason: 'Dirección inválida' },
+      }),
+    )
   })
 
   it('acepta una solicitud logística y refleja el estado asignado', async () => {
@@ -363,5 +433,33 @@ describe('paneles de operaciones', () => {
       '/transporte/solicitudes/transport-1/aceptacion',
       expect.objectContaining({ method: 'POST', token: session.token }),
     )
+  })
+
+  it('muestra el conflicto al intentar aceptar una ruta ya asignada', async () => {
+    const request = {
+      id: 'transport-1',
+      lot_id: 'lot-1',
+      category: 'Frescos',
+      description: 'Verduras',
+      weight_kg: '5',
+      requires_cold_chain: false,
+      pickup_address: 'Mercado',
+      delivery_address: 'Comedor',
+      status: 'DISPONIBLE',
+    }
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce([request])
+      .mockRejectedValueOnce(
+        new ApiError('La solicitud ya fue asignada.', 409),
+      )
+    renderWithAuth(<LogisticaDashboardPage />)
+
+    await screen.findByText('Verduras')
+    fireEvent.click(screen.getByRole('button', { name: 'Aceptar ruta' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'La solicitud ya fue asignada.',
+    )
+    expect(screen.getByRole('button', { name: 'Aceptar ruta' })).toBeTruthy()
   })
 })

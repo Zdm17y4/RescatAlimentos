@@ -126,6 +126,39 @@ def test_transport_request_can_be_assigned_only_once(
     assert second.status_code == 409
 
 
+def test_reservation_and_transport_routes_require_their_role(
+    client: TestClient, use_actor
+) -> None:
+    use_actor(UserRole.DONANTE)
+    lot_id = create_lot(client)
+
+    use_actor(UserRole.DONANTE)
+    unauthorized_reservation = client.post(
+        f"/api/v1/lotes/{lot_id}/reservas",
+        json={"request_transport": False},
+    )
+    assert unauthorized_reservation.status_code == 403
+
+    use_actor(UserRole.COMEDOR)
+    reservation = client.post(
+        f"/api/v1/lotes/{lot_id}/reservas",
+        json={
+            "request_transport": True,
+            "delivery_address": "Comedor de prueba, Lima",
+        },
+    )
+    request_id = reservation.json()["transport_request_id"]
+
+    unauthorized_listing = client.get("/api/v1/transporte/solicitudes")
+    unauthorized_acceptance = client.post(
+        f"/api/v1/transporte/solicitudes/{request_id}/aceptacion"
+    )
+
+    assert reservation.status_code == 201
+    assert unauthorized_listing.status_code == 403
+    assert unauthorized_acceptance.status_code == 403
+
+
 def test_roles_are_enforced(client: TestClient, use_actor) -> None:
     use_actor(UserRole.COMEDOR)
     response = client.post(

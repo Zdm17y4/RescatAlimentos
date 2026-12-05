@@ -207,6 +207,10 @@ def test_admin_endpoints_require_admin_and_enforce_account_transitions(
         headers=headers,
         json={"reason": "No se pudo validar la dirección"},
     )
+    rejected_without_reason = client.post(
+        f"/api/v1/admin/usuarios/{pending_two['id']}/rechazar",
+        headers=headers,
+    )
     rerejected = client.post(
         f"/api/v1/admin/usuarios/{pending_two['id']}/rechazar",
         headers=headers,
@@ -222,6 +226,7 @@ def test_admin_endpoints_require_admin_and_enforce_account_transitions(
     assert approved.status_code == 200
     assert approved.json()["account_status"] == "ACTIVO"
     assert reapproved.status_code == 409
+    assert rejected_without_reason.status_code == 422
     assert rejected.status_code == 200
     assert rejected.json()["account_status"] == "RECHAZADO"
     assert rejected.json()["rejection_reason"] == "No se pudo validar la dirección"
@@ -240,10 +245,22 @@ def test_non_admin_role_cannot_access_administration(client: TestClient) -> None
         client,         "regular-donor@example.com", UserRole.DONANTE, AccountStatus.ACTIVO
     )
     token = login(client, donor.email, "correct horse battery")["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
 
     response = client.get(
         "/api/v1/admin/usuarios/pendientes",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=headers,
+    )
+    approval = client.post(
+        f"/api/v1/admin/usuarios/{donor.id}/aprobar",
+        headers=headers,
+    )
+    rejection = client.post(
+        f"/api/v1/admin/usuarios/{donor.id}/rechazar",
+        headers=headers,
+        json={"reason": "Motivo de prueba"},
     )
 
     assert response.status_code == 403
+    assert approval.status_code == 403
+    assert rejection.status_code == 403
