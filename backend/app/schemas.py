@@ -113,9 +113,21 @@ class LoteRead(BaseModel):
     pickup_address: str
     image_url: str | None
     status: LotStatus
+    received_weight_kg: Decimal | None
+    received_temperature_c: Decimal | None
+    confirmed_at: datetime | None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class ConfirmarRecepcionRequest(BaseModel):
+    received_weight_kg: Decimal = Field(
+        gt=0, max_digits=10, decimal_places=2
+    )
+    received_temperature_c: Decimal | None = Field(
+        default=None, max_digits=5, decimal_places=2
+    )
 
 
 class ReservaCreate(BaseModel):
@@ -163,5 +175,7 @@ class SolicitudTransporteRead(BaseModel):
     driver_id: UUID | None
     created_at: datetime
     assigned_at: datetime | None
+    picked_up_at: datetime | None
+    delivered_at: datetime | None
 
     model_config = ConfigDict(from_attributes=True)

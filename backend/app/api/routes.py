@@ -10,6 +10,7 @@ from app.api.dependencies import (
 )
 from app.db.models import LotStatus, UserRole
 from app.schemas import (
+    ConfirmarRecepcionRequest,
     LoteCreate,
     LoteRead,
     ReservaCreate,
@@ -56,6 +57,22 @@ def obtener_lote(
 
 
 @router.post(
+    "/lotes/{lote_id}/confirmar-recepcion",
+    response_model=LoteRead,
+    tags=["Lotes"],
+)
+def confirmar_recepcion(
+    lote_id: UUID,
+    data: ConfirmarRecepcionRequest,
+    uow: UowDependency,
+    actor: Annotated[AuthenticatedActor, Depends(require_role(UserRole.COMEDOR))],
+) -> LoteRead:
+    return LoteService(uow).confirmar_recepcion(
+        lote_id, actor.user_id, data
+    )
+
+
+@router.post(
     "/lotes/{lote_id}/reservas",
     response_model=ReservaRead,
     status_code=status.HTTP_201_CREATED,
@@ -94,3 +111,29 @@ def aceptar_solicitud_transporte(
     actor: Annotated[AuthenticatedActor, Depends(require_role(UserRole.DRIVER))],
 ) -> SolicitudTransporteRead:
     return TransporteService(uow).aceptar(solicitud_id, actor.user_id)
+
+
+@router.post(
+    "/transporte/solicitudes/{solicitud_id}/recoger",
+    response_model=SolicitudTransporteRead,
+    tags=["Transporte"],
+)
+def recoger_solicitud_transporte(
+    solicitud_id: UUID,
+    uow: UowDependency,
+    actor: Annotated[AuthenticatedActor, Depends(require_role(UserRole.DRIVER))],
+) -> SolicitudTransporteRead:
+    return TransporteService(uow).recoger(solicitud_id, actor.user_id)
+
+
+@router.post(
+    "/transporte/solicitudes/{solicitud_id}/entregar",
+    response_model=SolicitudTransporteRead,
+    tags=["Transporte"],
+)
+def entregar_solicitud_transporte(
+    solicitud_id: UUID,
+    uow: UowDependency,
+    actor: Annotated[AuthenticatedActor, Depends(require_role(UserRole.DRIVER))],
+) -> SolicitudTransporteRead:
+    return TransporteService(uow).entregar(solicitud_id, actor.user_id)

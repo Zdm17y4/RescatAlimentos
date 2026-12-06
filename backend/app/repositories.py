@@ -83,12 +83,20 @@ class LotRepository(Protocol):
 class ReservationRepository(Protocol):
     def add(self, reservation: Reservation) -> None: ...
 
+    def get_by_lot(
+        self, lot_id: UUID, *, for_update: bool = False
+    ) -> Reservation | None: ...
+
 
 class TransportRepository(Protocol):
     def add(self, request: TransportRequest) -> None: ...
 
     def get(
         self, request_id: UUID, *, for_update: bool = False
+    ) -> TransportRequest | None: ...
+
+    def get_by_reservation(
+        self, reservation_id: UUID, *, for_update: bool = False
     ) -> TransportRequest | None: ...
 
     def list(
@@ -123,6 +131,14 @@ class SqlAlchemyReservationRepository:
     def add(self, reservation: Reservation) -> None:
         self._session.add(reservation)
 
+    def get_by_lot(
+        self, lot_id: UUID, *, for_update: bool = False
+    ) -> Reservation | None:
+        statement = select(Reservation).where(Reservation.lot_id == lot_id)
+        if for_update:
+            statement = statement.with_for_update()
+        return self._session.scalar(statement)
+
 
 class SqlAlchemyTransportRepository:
     def __init__(self, session: Session) -> None:
@@ -136,6 +152,16 @@ class SqlAlchemyTransportRepository:
     ) -> TransportRequest | None:
         statement = select(TransportRequest).where(
             TransportRequest.id == request_id
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return self._session.scalar(statement)
+
+    def get_by_reservation(
+        self, reservation_id: UUID, *, for_update: bool = False
+    ) -> TransportRequest | None:
+        statement = select(TransportRequest).where(
+            TransportRequest.reservation_id == reservation_id
         )
         if for_update:
             statement = statement.with_for_update()

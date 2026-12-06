@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+from typing import Literal
 from uuid import UUID
 
 from app.db.models import (
@@ -10,16 +12,19 @@ from app.db.models import (
     User,
 )
 from app.domain.errors import (
+    InvalidReceiptError,
     InvalidTransitionError,
     InactiveAccountError,
     InvalidCredentialsError,
     PersistenceConflictError,
     ResourceConflictError,
+    ResourceForbiddenError,
     ResourceNotFoundError,
 )
 from app.domain.states import AccountLifecycle, LotLifecycle, TransportLifecycle
 from app.core.security import create_access_token, hash_password, verify_password
 from app.schemas import (
+    ConfirmarRecepcionRequest,
     LoginRequest,
     LoteCreate,
     LoteRead,
@@ -158,6 +163,61 @@ class LoteService:
                 raise ResourceNotFoundError("No se encontró el lote.")
             return LoteRead.model_validate(lot)
 
+    def confirmar_recepcion(
+        self,
+        lot_id: UUID,
+        comedor_id: UUID,
+        data: ConfirmarRecepcionRequest,
+    ) -> LoteRead:
+        try:
+            with self._uow:
+                lot = self._uow.lotes.get(lot_id, for_update=True)
+                if lot is None:
+                    raise ResourceNotFoundError("No se encontró el lote.")
+
+                reservation = self._uow.reservas.get_by_lot(
+                    lot_id, for_update=True
+                )
+                if reservation is None:
+                    raise ResourceConflictError(
+                        "El lote no tiene una reserva que pueda confirmarse."
+                    )
+                if reservation.comedor_id != comedor_id:
+                    raise ResourceForbiddenError(
+                        "Solo el comedor titular de la reserva puede confirmar la recepción."
+                    )
+
+                lifecycle = LotLifecycle.from_status(lot.status)
+                if lot.requires_cold_chain and data.received_temperature_c is None:
+                    raise InvalidReceiptError(
+                        "La temperatura recibida es obligatoria para lotes con cadena de frío."
+                    )
+
+                transport_request = self._uow.transporte.get_by_reservation(
+                    reservation.id, for_update=True
+                )
+                if (
+                    transport_request is not None
+                    and transport_request.status is not TransportStatus.ENTREGADA
+                ):
+                    raise ResourceConflictError(
+                        "La solicitud de transporte debe estar entregada antes de confirmar la recepción."
+                    )
+
+                lifecycle.complete()
+                lot.status = lifecycle.status
+                lot.received_weight_kg = data.received_weight_kg
+                lot.received_temperature_c = data.received_temperature_c
+                lot.confirmed_at = datetime.now(timezone.utc)
+                self._uow.flush()
+                return LoteRead.model_validate(lot)
+        except InvalidTransitionError as error:
+            raise ResourceConflictError(str(error)) from error
+        except PersistenceConflictError as error:
+            raise ResourceConflictError(
+                "No se pudo confirmar la recepción por un conflicto de persistencia."
+            ) from error
+
     def reservar(
         self, lot_id: UUID, comedor_id: UUID, data: ReservaCreate
     ) -> ReservaRead:
@@ -236,6 +296,8 @@ class TransporteService:
                     request.status,
                     request.driver_id,
                     request.assigned_at,
+                    request.picked_up_at,
+                    request.delivered_at,
                 )
                 lifecycle.assign(driver_id)
                 request.status = lifecycle.status
@@ -248,6 +310,70 @@ class TransporteService:
         except PersistenceConflictError as error:
             raise ResourceConflictError(
                 "La solicitud ya fue asignada o existe un conflicto de persistencia."
+            ) from error
+
+    def recoger(
+        self, request_id: UUID, driver_id: UUID
+    ) -> SolicitudTransporteRead:
+        return self._transition_assigned_request(
+            request_id, driver_id, action="pick_up"
+        )
+
+    def entregar(
+        self, request_id: UUID, driver_id: UUID
+    ) -> SolicitudTransporteRead:
+        return self._transition_assigned_request(
+            request_id, driver_id, action="deliver"
+        )
+
+    def _transition_assigned_request(
+        self,
+        request_id: UUID,
+        driver_id: UUID,
+        *,
+        action: Literal["pick_up", "deliver"],
+    ) -> SolicitudTransporteRead:
+        try:
+            with self._uow:
+                request = self._uow.transporte.get(request_id, for_update=True)
+                if request is None:
+                    raise ResourceNotFoundError(
+                        "No se encontró la solicitud de transporte."
+                    )
+                if (
+                    request.driver_id is not None
+                    and request.driver_id != driver_id
+                ):
+                    raise ResourceForbiddenError(
+                        "Solo el DRIVER asignado puede actualizar la solicitud."
+                    )
+                lot = self._uow.lotes.get(request.lot_id)
+                if lot is None:
+                    raise ResourceNotFoundError(
+                        "No se encontró el lote de la solicitud."
+                    )
+
+                lifecycle = TransportLifecycle.from_values(
+                    request.status,
+                    request.driver_id,
+                    request.assigned_at,
+                    request.picked_up_at,
+                    request.delivered_at,
+                )
+                if action == "pick_up":
+                    lifecycle.pick_up()
+                else:
+                    lifecycle.deliver()
+                request.status = lifecycle.status
+                request.picked_up_at = lifecycle.picked_up_at
+                request.delivered_at = lifecycle.delivered_at
+                self._uow.flush()
+                return self._to_read(request, lot)
+        except InvalidTransitionError as error:
+            raise ResourceConflictError(str(error)) from error
+        except PersistenceConflictError as error:
+            raise ResourceConflictError(
+                "No se pudo actualizar la solicitud por un conflicto de persistencia."
             ) from error
 
     @staticmethod
@@ -268,4 +394,6 @@ class TransporteService:
             driver_id=request.driver_id,
             created_at=request.created_at,
             assigned_at=request.assigned_at,
+            picked_up_at=request.picked_up_at,
+            delivered_at=request.delivered_at,
         )

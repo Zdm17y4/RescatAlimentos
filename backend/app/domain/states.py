@@ -15,6 +15,8 @@ class LotState(Protocol):
 
     def reserve(self) -> LotState: ...
 
+    def complete(self) -> LotState: ...
+
 
 @dataclass(frozen=True)
 class AvailableLotState:
@@ -24,6 +26,9 @@ class AvailableLotState:
 
     def reserve(self) -> LotState:
         return ReservedLotState()
+
+    def complete(self) -> LotState:
+        raise InvalidTransitionError("Solo se puede completar un lote reservado.")
 
 
 @dataclass(frozen=True)
@@ -35,11 +40,28 @@ class ReservedLotState:
     def reserve(self) -> LotState:
         raise InvalidTransitionError("El lote ya fue reservado.")
 
+    def complete(self) -> LotState:
+        return CompletedLotState()
+
+
+@dataclass(frozen=True)
+class CompletedLotState:
+    @property
+    def status(self) -> LotStatus:
+        return LotStatus.COMPLETADO
+
+    def reserve(self) -> LotState:
+        raise InvalidTransitionError("El lote ya fue completado.")
+
+    def complete(self) -> LotState:
+        raise InvalidTransitionError("El lote ya fue completado.")
+
 
 def lot_state_for(status: LotStatus) -> LotState:
     states: dict[LotStatus, LotState] = {
         LotStatus.DISPONIBLE: AvailableLotState(),
         LotStatus.RESERVADO: ReservedLotState(),
+        LotStatus.COMPLETADO: CompletedLotState(),
     }
     return states[status]
 
@@ -58,6 +80,9 @@ class LotLifecycle:
 
     def reserve(self) -> None:
         self.state = self.state.reserve()
+
+    def complete(self) -> None:
+        self.state = self.state.complete()
 
 
 class AccountState(Protocol):
@@ -167,6 +192,10 @@ class TransportState(Protocol):
 
     def assign(self, driver_id: UUID, assigned_at: datetime) -> TransportState: ...
 
+    def pick_up(self, picked_up_at: datetime) -> TransportState: ...
+
+    def deliver(self, delivered_at: datetime) -> TransportState: ...
+
 
 @dataclass(frozen=True)
 class AvailableTransportState:
@@ -176,6 +205,16 @@ class AvailableTransportState:
 
     def assign(self, driver_id: UUID, assigned_at: datetime) -> TransportState:
         return AssignedTransportState(driver_id, assigned_at)
+
+    def pick_up(self, picked_up_at: datetime) -> TransportState:
+        raise InvalidTransitionError(
+            "La solicitud debe estar asignada antes de marcarla como recogida."
+        )
+
+    def deliver(self, delivered_at: datetime) -> TransportState:
+        raise InvalidTransitionError(
+            "La solicitud debe estar recogida antes de marcarla como entregada."
+        )
 
 
 @dataclass(frozen=True)
@@ -190,14 +229,70 @@ class AssignedTransportState:
     def assign(self, driver_id: UUID, assigned_at: datetime) -> TransportState:
         raise InvalidTransitionError("La solicitud ya fue asignada.")
 
+    def pick_up(self, picked_up_at: datetime) -> TransportState:
+        return PickedUpTransportState(self.driver_id, self.assigned_at, picked_up_at)
+
+    def deliver(self, delivered_at: datetime) -> TransportState:
+        raise InvalidTransitionError(
+            "La solicitud debe estar recogida antes de marcarla como entregada."
+        )
+
+
+@dataclass(frozen=True)
+class PickedUpTransportState:
+    driver_id: UUID
+    assigned_at: datetime
+    picked_up_at: datetime
+
+    @property
+    def status(self) -> TransportStatus:
+        return TransportStatus.RECOGIDA
+
+    def assign(self, driver_id: UUID, assigned_at: datetime) -> TransportState:
+        raise InvalidTransitionError("La solicitud ya fue asignada.")
+
+    def pick_up(self, picked_up_at: datetime) -> TransportState:
+        raise InvalidTransitionError("La solicitud ya fue recogida.")
+
+    def deliver(self, delivered_at: datetime) -> TransportState:
+        return DeliveredTransportState(
+            self.driver_id, self.assigned_at, self.picked_up_at, delivered_at
+        )
+
+
+@dataclass(frozen=True)
+class DeliveredTransportState:
+    driver_id: UUID
+    assigned_at: datetime
+    picked_up_at: datetime
+    delivered_at: datetime
+
+    @property
+    def status(self) -> TransportStatus:
+        return TransportStatus.ENTREGADA
+
+    def assign(self, driver_id: UUID, assigned_at: datetime) -> TransportState:
+        raise InvalidTransitionError("La solicitud ya fue entregada.")
+
+    def pick_up(self, picked_up_at: datetime) -> TransportState:
+        raise InvalidTransitionError("La solicitud ya fue entregada.")
+
+    def deliver(self, delivered_at: datetime) -> TransportState:
+        raise InvalidTransitionError("La solicitud ya fue entregada.")
+
 
 def transport_state_for(
     status: TransportStatus,
     driver_id: UUID | None,
     assigned_at: datetime | None,
+    picked_up_at: datetime | None = None,
+    delivered_at: datetime | None = None,
 ) -> TransportState:
     if status is TransportStatus.DISPONIBLE:
-        if driver_id is not None or assigned_at is not None:
+        if any(
+            value is not None
+            for value in (driver_id, assigned_at, picked_up_at, delivered_at)
+        ):
             raise InvalidTransitionError(
                 "Una solicitud disponible no puede tener una asignación."
             )
@@ -206,7 +301,29 @@ def transport_state_for(
         raise InvalidTransitionError(
             "Una solicitud asignada debe tener voluntario y fecha de asignación."
         )
-    return AssignedTransportState(driver_id, assigned_at)
+    if status is TransportStatus.ASIGNADA:
+        if picked_up_at is not None or delivered_at is not None:
+            raise InvalidTransitionError(
+                "Una solicitud asignada no puede tener fechas de recojo o entrega."
+            )
+        return AssignedTransportState(driver_id, assigned_at)
+    if picked_up_at is None:
+        raise InvalidTransitionError(
+            "Una solicitud recogida o entregada debe tener fecha de recojo."
+        )
+    if status is TransportStatus.RECOGIDA:
+        if delivered_at is not None:
+            raise InvalidTransitionError(
+                "Una solicitud recogida no puede tener fecha de entrega."
+            )
+        return PickedUpTransportState(driver_id, assigned_at, picked_up_at)
+    if delivered_at is None:
+        raise InvalidTransitionError(
+            "Una solicitud entregada debe tener fecha de entrega."
+        )
+    return DeliveredTransportState(
+        driver_id, assigned_at, picked_up_at, delivered_at
+    )
 
 
 @dataclass
@@ -217,10 +334,16 @@ class TransportLifecycle:
     def from_values(
         cls,
         status: TransportStatus,
-        driver_id: object | None,
+        driver_id: UUID | None,
         assigned_at: datetime | None,
+        picked_up_at: datetime | None = None,
+        delivered_at: datetime | None = None,
     ) -> TransportLifecycle:
-        return cls(transport_state_for(status, driver_id, assigned_at))
+        return cls(
+            transport_state_for(
+                status, driver_id, assigned_at, picked_up_at, delivered_at
+            )
+        )
 
     @property
     def status(self) -> TransportStatus:
@@ -234,5 +357,19 @@ class TransportLifecycle:
     def assigned_at(self) -> datetime | None:
         return getattr(self.state, "assigned_at", None)
 
+    @property
+    def picked_up_at(self) -> datetime | None:
+        return getattr(self.state, "picked_up_at", None)
+
+    @property
+    def delivered_at(self) -> datetime | None:
+        return getattr(self.state, "delivered_at", None)
+
     def assign(self, driver_id: UUID) -> None:
         self.state = self.state.assign(driver_id, datetime.now(timezone.utc))
+
+    def pick_up(self) -> None:
+        self.state = self.state.pick_up(datetime.now(timezone.utc))
+
+    def deliver(self) -> None:
+        self.state = self.state.deliver(datetime.now(timezone.utc))

@@ -35,11 +35,14 @@ class AccountStatus(str, Enum):
 class LotStatus(str, Enum):
     DISPONIBLE = "DISPONIBLE"
     RESERVADO = "RESERVADO"
+    COMPLETADO = "COMPLETADO"
 
 
 class TransportStatus(str, Enum):
     DISPONIBLE = "DISPONIBLE"
     ASIGNADA = "ASIGNADA"
+    RECOGIDA = "RECOGIDA"
+    ENTREGADA = "ENTREGADA"
 
 
 class User(Base):
@@ -80,6 +83,15 @@ class Lot(Base):
         SqlEnum(LotStatus, name="lot_status", native_enum=False, length=20),
         default=LotStatus.DISPONIBLE,
         index=True,
+    )
+    received_weight_kg: Mapped[Decimal | None] = mapped_column(
+        Numeric(10, 2), nullable=True
+    )
+    received_temperature_c: Mapped[Decimal | None] = mapped_column(
+        Numeric(5, 2), nullable=True
+    )
+    confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -132,5 +144,11 @@ class TransportRequest(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     assigned_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    picked_up_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    delivered_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

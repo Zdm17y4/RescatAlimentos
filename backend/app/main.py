@@ -15,7 +15,9 @@ from app.core.config import get_settings
 from app.db.base import Base
 from app.domain.errors import (
     InactiveAccountError,
+    InvalidReceiptError,
     InvalidCredentialsError,
+    ResourceForbiddenError,
     ResourceConflictError,
     ResourceNotFoundError,
 )
@@ -64,6 +66,24 @@ def create_app(database_url: str | None = None) -> FastAPI:
     ) -> JSONResponse:
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
+            content={"detail": str(error)},
+        )
+
+    @app.exception_handler(ResourceForbiddenError)
+    async def forbidden_handler(
+        _: Request, error: ResourceForbiddenError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
+            content={"detail": str(error)},
+        )
+
+    @app.exception_handler(InvalidReceiptError)
+    async def invalid_receipt_handler(
+        _: Request, error: InvalidReceiptError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             content={"detail": str(error)},
         )
 

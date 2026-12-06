@@ -1,9 +1,11 @@
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
+from uuid import uuid4
+
 from fastapi.testclient import TestClient
 
-from app.api.dependencies import get_current_actor
+from app.api.dependencies import AuthenticatedActor, get_current_actor
 from app.db.models import UserRole
 
 
@@ -193,6 +195,162 @@ def test_missing_lot_returns_not_found(client: TestClient, use_actor) -> None:
     response = client.get(f"/api/v1/lotes/{uuid4()}")
 
     assert response.status_code == 404
+
+
+def test_missing_transport_request_returns_not_found(
+    client: TestClient, use_actor
+) -> None:
+    use_actor(UserRole.DRIVER)
+
+    response = client.post(
+        f"/api/v1/transporte/solicitudes/{uuid4()}/recoger"
+    )
+
+    assert response.status_code == 404
+
+
+def test_transport_and_receipt_follow_sequential_lifecycle(
+    client: TestClient, use_actor
+) -> None:
+    use_actor(UserRole.DONANTE)
+    lot_id = create_lot(client)
+    comedor_id = use_actor(UserRole.COMEDOR)
+    reservation = client.post(
+        f"/api/v1/lotes/{lot_id}/reservas",
+        json={
+            "request_transport": True,
+            "delivery_address": "Comedor de prueba, Lima",
+        },
+    ).json()
+    request_id = reservation["transport_request_id"]
+
+    client.actors["current"] = AuthenticatedActor(
+        user_id=uuid4(), role=UserRole.COMEDOR
+    )
+    unauthorized_comedor = client.post(
+        f"/api/v1/lotes/{lot_id}/confirmar-recepcion",
+        json={"received_weight_kg": "11.5"},
+    )
+    assert unauthorized_comedor.status_code == 403
+
+    driver_id = use_actor(UserRole.DRIVER)
+    request_url = f"/api/v1/transporte/solicitudes/{request_id}"
+    unavailable_pickup = client.post(f"{request_url}/recoger")
+    assert unavailable_pickup.status_code == 409
+
+    client.actors["current"] = AuthenticatedActor(
+        user_id=comedor_id, role=UserRole.COMEDOR
+    )
+    wrong_role = client.post(f"{request_url}/recoger")
+    assert wrong_role.status_code == 403
+
+    use_actor(UserRole.DRIVER)
+    assigned = client.post(f"{request_url}/aceptacion")
+    assert assigned.status_code == 200
+    assert assigned.json()["status"] == "ASIGNADA"
+
+    delivered_too_early = client.post(f"{request_url}/entregar")
+    assert delivered_too_early.status_code == 409
+
+    client.actors["current"] = AuthenticatedActor(
+        user_id=uuid4(), role=UserRole.DRIVER
+    )
+    unauthorized_driver = client.post(f"{request_url}/recoger")
+    assert unauthorized_driver.status_code == 403
+
+    client.actors["current"] = AuthenticatedActor(
+        user_id=driver_id, role=UserRole.DRIVER
+    )
+    picked_up = client.post(f"{request_url}/recoger")
+    assert picked_up.status_code == 200
+    assert picked_up.json()["status"] == "RECOGIDA"
+    assert picked_up.json()["picked_up_at"] is not None
+    assert client.post(f"{request_url}/recoger").status_code == 409
+
+    delivered = client.post(f"{request_url}/entregar")
+    assert delivered.status_code == 200
+    assert delivered.json()["status"] == "ENTREGADA"
+    assert delivered.json()["delivered_at"] is not None
+
+    client.actors["current"] = AuthenticatedActor(
+        user_id=comedor_id, role=UserRole.COMEDOR
+    )
+    confirmed = client.post(
+        f"/api/v1/lotes/{lot_id}/confirmar-recepcion",
+        json={"received_weight_kg": "11.25", "received_temperature_c": "4.5"},
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["status"] == "COMPLETADO"
+    assert confirmed.json()["received_weight_kg"] == "11.25"
+    assert float(confirmed.json()["received_temperature_c"]) == 4.5
+    assert confirmed.json()["confirmed_at"] is not None
+
+
+def test_receipt_waits_for_transport_delivery(
+    client: TestClient, use_actor
+) -> None:
+    use_actor(UserRole.DONANTE)
+    lot_id = create_lot(client)
+    use_actor(UserRole.COMEDOR)
+    client.post(
+        f"/api/v1/lotes/{lot_id}/reservas",
+        json={
+            "request_transport": True,
+            "delivery_address": "Comedor de prueba, Lima",
+        },
+    )
+
+    response = client.post(
+        f"/api/v1/lotes/{lot_id}/confirmar-recepcion",
+        json={"received_weight_kg": "10"},
+    )
+
+    assert response.status_code == 409
+
+
+def test_own_mobility_receipt_and_cold_chain_validation(
+    client: TestClient, use_actor
+) -> None:
+    use_actor(UserRole.DONANTE)
+    cold_lot_response = client.post(
+        "/api/v1/lotes",
+        json={
+            "category": "Refrigerados",
+            "description": "Lacteos",
+            "weight_kg": "8",
+            "expires_at": (
+                datetime.now(timezone.utc) + timedelta(hours=12)
+            ).isoformat(),
+            "requires_cold_chain": True,
+            "pickup_address": "Mercado Central, Lima",
+        },
+    )
+    lot_id = cold_lot_response.json()["id"]
+    use_actor(UserRole.COMEDOR)
+    reservation = client.post(
+        f"/api/v1/lotes/{lot_id}/reservas",
+        json={"request_transport": False},
+    )
+    assert reservation.status_code == 201
+
+    invalid_weight = client.post(
+        f"/api/v1/lotes/{lot_id}/confirmar-recepcion",
+        json={"received_weight_kg": "0", "received_temperature_c": "4"},
+    )
+    missing_temperature = client.post(
+        f"/api/v1/lotes/{lot_id}/confirmar-recepcion",
+        json={"received_weight_kg": "7.5"},
+    )
+    assert invalid_weight.status_code == 422
+    assert missing_temperature.status_code == 422
+
+    confirmed = client.post(
+        f"/api/v1/lotes/{lot_id}/confirmar-recepcion",
+        json={"received_weight_kg": "7.5", "received_temperature_c": "4"},
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["status"] == "COMPLETADO"
+    assert float(confirmed.json()["received_temperature_c"]) == 4.0
 
 
 def test_missing_actor_is_rejected(client: TestClient) -> None:

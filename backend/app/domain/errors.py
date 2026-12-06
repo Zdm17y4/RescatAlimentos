@@ -14,6 +14,14 @@ class ResourceConflictError(DomainError):
     pass
 
 
+class ResourceForbiddenError(DomainError):
+    pass
+
+
+class InvalidReceiptError(DomainError):
+    pass
+
+
 class InvalidCredentialsError(DomainError):
     pass
 
