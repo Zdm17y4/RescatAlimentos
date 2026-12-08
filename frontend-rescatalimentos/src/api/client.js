@@ -70,7 +70,6 @@ export function mapLote(lote) {
     requiereFrio: lote.requires_cold_chain,
     imagen: lote.image_url || '',
     donante: 'Donante registrado',
-    distanciaKm: null,
     estado: lote.status,
     origen: 'API',
     pickupAddress: lote.pickup_address,
@@ -88,7 +87,6 @@ export function mapSolicitudTransporte(solicitud) {
     donante: 'Donante registrado',
     puntoRecojo: solicitud.pickup_address,
     puntoEntrega: solicitud.delivery_address,
-    distanciaKm: null,
     estado: solicitud.status,
   }
 }

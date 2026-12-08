@@ -308,7 +308,6 @@ function PublicarLotePage() {
             <div className="lote-card-content">
               <div className="lote-card-heading">
                 <span className="lote-badge">{valores.categoria || 'Categoría'}</span>
-                <span className="lote-distancia">Distancia no disponible</span>
               </div>
               <h2>{valores.descripcion || 'Nombre del alimento'}</h2>
               <p className="lote-peso">{valores.pesoKg || '—'} kg</p>

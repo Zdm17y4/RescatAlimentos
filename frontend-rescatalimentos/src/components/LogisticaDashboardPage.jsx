@@ -87,10 +87,6 @@ function LogisticaDashboardPage() {
                   <dd>{solicitud.puntoEntrega}</dd>
                 </div>
                 <div>
-                  <dt>Distancia</dt>
-                  <dd>No disponible</dd>
-                </div>
-                <div>
                   <dt>Conservación</dt>
                   <dd>
                     {solicitud.requiereFrio

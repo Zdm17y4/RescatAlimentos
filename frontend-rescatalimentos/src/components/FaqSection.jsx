@@ -5,9 +5,9 @@ const questions = [
       'La propuesta contempla categoría del alimento (fresco, lácteo, carnes o abarrotes), peso en kilos, fecha y hora de vencimiento, requerimiento de cadena de frío y una fotografía.',
   },
   {
-    question: '¿Cómo se encuentra un comedor cercano?',
+    question: '¿Cómo consulta los lotes el comedor?',
     answer:
-      'La plataforma compara la ubicación del donante con la de comedores registrados. El diseño usa como referencia un radio menor a 5 km; la disponibilidad depende de los registros y las donaciones activas.',
+      'El comedor consulta el listado de lotes disponibles y puede seleccionar uno según la descripción, el peso y las necesidades de conservación.',
   },
   {
     question: '¿Qué pasa si el comedor no tiene transporte?',
@@ -17,7 +17,7 @@ const questions = [
   {
     question: '¿Cómo se confirma que el lote llegó?',
     answer:
-      'La propuesta incluye revisar el estado del alimento, registrar el peso real y la temperatura cuando corresponda, y confirmar la recepción con un PIN digital de cuatro dígitos.',
+      'La propuesta incluye revisar el estado del alimento, registrar el peso real y la temperatura cuando corresponda, y confirmar directamente la recepción.',
   },
   {
     question: '¿Los indicadores del landing son datos en vivo?',

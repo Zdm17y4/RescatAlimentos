@@ -16,7 +16,6 @@ function esLoteValido(lote) {
     typeof lote.requiereFrio === 'boolean' &&
     typeof lote.imagen === 'string' &&
     typeof lote.donante === 'string' &&
-    Number.isFinite(lote.distanciaKm) &&
     ['DISPONIBLE', 'RESERVADO'].includes(lote.estado) &&
     typeof lote.origen === 'string'
   )
@@ -34,7 +33,6 @@ function esSolicitudLogisticaValida(solicitud) {
     typeof solicitud.donante === 'string' &&
     typeof solicitud.puntoRecojo === 'string' &&
     typeof solicitud.puntoEntrega === 'string' &&
-    Number.isFinite(solicitud.distanciaKm) &&
     ['DISPONIBLE', 'ASIGNADA'].includes(solicitud.estado)
   )
 }
@@ -135,7 +133,6 @@ function LotesProvider({ children }) {
       donante: lote.donante,
       puntoRecojo: `${lote.donante} · ubicación ficticia`,
       puntoEntrega: 'Comedor de prueba · ubicación ficticia',
-      distanciaKm: lote.distanciaKm,
       estado: 'DISPONIBLE',
     }
     const nuevasSolicitudes = [solicitud, ...solicitudesLogistica]

@@ -125,7 +125,6 @@ describe('mapeo de respuestas de la API', () => {
       pesoKg: 2.5,
       puntoRecojo: 'Mercado',
       puntoEntrega: 'Comedor',
-      distanciaKm: null,
     })
 
     expect(

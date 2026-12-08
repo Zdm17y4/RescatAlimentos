@@ -99,10 +99,6 @@ function DetalleLote({
               <dd>{lote.requiereFrio ? 'Requerida' : 'No requerida'}</dd>
             </div>
             <div>
-              <dt>Distancia aproximada</dt>
-              <dd>No disponible</dd>
-            </div>
-            <div>
               <dt>Estado</dt>
               <dd>{lote.estado === 'DISPONIBLE' ? 'Disponible' : 'Reservado'}</dd>
             </div>
@@ -284,7 +280,6 @@ function ComedorDashboardPage() {
               <div className="lote-card-content">
                 <div className="lote-card-heading">
                   <span className="lote-badge">{lote.categoria}</span>
-                  <span className="lote-distancia">Distancia no disponible</span>
                 </div>
                 <h2>{lote.descripcion}</h2>
                 <p className="lote-peso">{lote.pesoKg} kg</p>
