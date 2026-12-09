@@ -29,7 +29,7 @@ const impactMetrics = [
     value: 'MIN',
     title: 'Tiempo de rescate',
     detail:
-      'Tiempo promedio desde la publicación hasta la confirmación de recepción con PIN.',
+      'Tiempo promedio desde la publicación hasta la confirmación de recepción.',
   },
 ]
 

@@ -13,7 +13,7 @@ const platformViews = [
       '/comedor/confirmar-recepcion/:id',
     ],
     description:
-      'Consulta lotes en un feed o mapa de cercanía, reserva alimentos y usa un asistente de tres pasos para pedir transporte, insumos no perecibles o brigadas. La recepción registra peso, temperatura, empaques y PIN.',
+      'Consulta lotes en un feed, reserva alimentos y usa un asistente de tres pasos para pedir transporte, insumos no perecibles o brigadas. La recepción registra peso, temperatura y empaques.',
   },
   {
     title: 'Panel de logística',

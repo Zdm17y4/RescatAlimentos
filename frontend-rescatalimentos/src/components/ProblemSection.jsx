@@ -15,7 +15,7 @@ function ProblemSection() {
         </p>
         <p>
           RescatAlimentos propone conectar ambos lados con una plataforma que
-          organiza las donaciones, prioriza la cercanía y facilita la logística
+          organiza las donaciones y facilita la logística
           de recojo. El proyecto considera comedores de zonas como San Juan de
           Lurigancho, Villa María del Triunfo y Carabayllo.
         </p>

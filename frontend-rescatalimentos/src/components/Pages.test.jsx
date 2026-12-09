@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { ApiError, apiRequest } from '../api/client.js'
@@ -88,6 +89,10 @@ function createLot(overrides = {}) {
     created_at: new Date().toISOString(),
     ...overrides,
   }
+}
+
+function createReservation(lot, transportStatus = null) {
+  return { lote: lot, transport_status: transportStatus }
 }
 
 beforeEach(() => {
@@ -193,6 +198,7 @@ describe('registro e inicio de sesión', () => {
 
 describe('publicación de lotes', () => {
   it('valida campos requeridos antes de enviar', () => {
+    vi.mocked(apiRequest).mockResolvedValue([])
     renderWithAuth(<PublicarLotePage />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Publicar lote' }))
@@ -202,10 +208,15 @@ describe('publicación de lotes', () => {
     expect(
       screen.getByText('Revisa los campos indicados antes de publicar el lote.'),
     ).toBeTruthy()
-    expect(apiRequest).not.toHaveBeenCalled()
+    expect(apiRequest).toHaveBeenCalledTimes(1)
+    expect(apiRequest).toHaveBeenCalledWith(
+      '/lotes/mis-publicaciones',
+      expect.objectContaining({ token: session.token }),
+    )
   })
 
   it('rechaza vencimientos pasados', () => {
+    vi.mocked(apiRequest).mockResolvedValue([])
     renderWithAuth(<PublicarLotePage />)
 
     fireEvent.change(screen.getByLabelText('Fecha y hora de vencimiento'), {
@@ -220,11 +231,13 @@ describe('publicación de lotes', () => {
     expect(
       screen.getByText('El vencimiento debe ser posterior al momento de publicación.'),
     ).toBeTruthy()
-    expect(apiRequest).not.toHaveBeenCalled()
+    expect(apiRequest).toHaveBeenCalledTimes(1)
   })
 
   it('publica un lote válido y muestra el resultado del backend', async () => {
-    vi.mocked(apiRequest).mockResolvedValue({})
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(createLot())
     renderWithAuth(<PublicarLotePage />)
 
     fireEvent.change(screen.getByLabelText('Categoría'), {
@@ -252,7 +265,7 @@ describe('publicación de lotes', () => {
     fireEvent.click(screen.getByLabelText('Este lote requiere cadena de frío'))
     fireEvent.click(screen.getByRole('button', { name: 'Publicar lote' }))
 
-    await screen.findByText('Lote publicado correctamente y guardado en el backend.')
+    await screen.findByText(/Lote publicado correctamente/i)
     expect(apiRequest).toHaveBeenCalledWith(
       '/lotes',
       expect.objectContaining({
@@ -269,6 +282,53 @@ describe('publicación de lotes', () => {
       }),
     )
   })
+
+  it('elimina sus lotes disponibles y conserva los reservados o completados', async () => {
+    const availableLot = createLot()
+    const reservedLot = createLot({
+      id: 'lot-reserved',
+      description: 'Lote reservado',
+      status: 'RESERVADO',
+    })
+    const completedLot = createLot({
+      id: 'lot-completed',
+      description: 'Lote completado',
+      status: 'COMPLETADO',
+    })
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce([availableLot, reservedLot, completedLot])
+      .mockResolvedValueOnce(null)
+    renderWithAuth(<PublicarLotePage />)
+
+    await screen.findByText('Lote completado')
+    const availableCard = screen.getByRole('heading', {
+      name: 'Verduras de estación',
+    }).closest('article')
+    const reservedCard = screen.getByRole('heading', {
+      name: 'Lote reservado',
+    }).closest('article')
+    const completedCard = screen.getByRole('heading', {
+      name: 'Lote completado',
+    }).closest('article')
+
+    fireEvent.click(
+      within(availableCard).getByRole('button', {
+        name: 'Eliminar publicación',
+      }),
+    )
+
+    await screen.findByText('La publicación fue eliminada.')
+    expect(within(reservedCard).queryByRole('button')).toBeNull()
+    expect(within(completedCard).queryByRole('button')).toBeNull()
+    expect(apiRequest).toHaveBeenLastCalledWith(
+      '/lotes/lot-1',
+      expect.objectContaining({
+        method: 'DELETE',
+        token: session.token,
+      }),
+    )
+  })
 })
 
 describe('operaciones de comedor', () => {
@@ -276,11 +336,16 @@ describe('operaciones de comedor', () => {
     const lot = createLot()
     vi.mocked(apiRequest)
       .mockResolvedValueOnce([lot])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce(lot)
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce({ id: 'reservation-1' })
     renderComedor()
 
     await screen.findByText('Verduras de estación')
+    expect(
+      screen.queryByRole('link', { name: 'Ver lotes disponibles' }),
+    ).toBeNull()
     fireEvent.click(screen.getByRole('link', { name: 'Ver detalle y reservar' }))
     await screen.findByRole('heading', { name: 'Detalle del lote' })
     fireEvent.click(screen.getByRole('button', { name: 'Aceptar y reservar lote' }))
@@ -300,7 +365,9 @@ describe('operaciones de comedor', () => {
     const lot = createLot()
     vi.mocked(apiRequest)
       .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce(lot)
+      .mockResolvedValueOnce([])
     const { unmount } = renderComedor()
     await screen.findByText('No hay lotes disponibles en este momento.')
     unmount()
@@ -321,6 +388,7 @@ describe('operaciones de comedor', () => {
     const lot = createLot()
     vi.mocked(apiRequest)
       .mockResolvedValueOnce(lot)
+      .mockResolvedValueOnce([])
       .mockRejectedValueOnce(
         new ApiError('Este lote ya fue reservado.', 409),
       )
@@ -350,6 +418,134 @@ describe('operaciones de comedor', () => {
         },
       }),
     )
+  })
+
+  it('permite confirmar la recepción solo con datos válidos', async () => {
+    const lot = createLot({
+      status: 'RESERVADO',
+      requires_cold_chain: true,
+    })
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce(lot)
+      .mockResolvedValueOnce([createReservation(lot)])
+      .mockResolvedValueOnce({
+        ...lot,
+        status: 'COMPLETADO',
+        received_weight_kg: '11.25',
+        received_temperature_c: '4.5',
+      })
+    renderComedor('/comedor/lote/lot-1')
+
+    await screen.findByRole('heading', { name: 'Detalle del lote' })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar recepción' }))
+    fireEvent.change(screen.getByLabelText('Peso recibido (kg)'), {
+      target: { value: '11.25' },
+    })
+    expect(
+      screen.getByRole('img', { name: 'Alerta por diferencia alta' }),
+    ).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Temperatura recibida (°C)'), {
+      target: { value: '4.5' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Completar recepción' }))
+
+    await screen.findByText('Recepción confirmada. El lote fue completado.')
+    expect(apiRequest).toHaveBeenLastCalledWith(
+      '/lotes/lot-1/confirmar-recepcion',
+      expect.objectContaining({
+        method: 'POST',
+        token: session.token,
+        body: {
+          received_weight_kg: 11.25,
+          received_temperature_c: 4.5,
+        },
+      }),
+    )
+  })
+
+  it('muestra el porcentaje de diferencia y alerta desde el 10 por ciento', async () => {
+    const lot = createLot({
+      status: 'RESERVADO',
+      weight_kg: '50',
+    })
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce(lot)
+      .mockResolvedValueOnce([createReservation(lot)])
+    renderComedor('/comedor/lote/lot-1')
+
+    await screen.findByRole('heading', { name: 'Detalle del lote' })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar recepción' }))
+    expect(screen.getByText('Peso publicado: 50 kg')).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('Peso recibido (kg)'), {
+      target: { value: '47' },
+    })
+    expect(
+      screen.getByText('Diferencia: 6.0% menos respecto al peso publicado.'),
+    ).toBeTruthy()
+    expect(
+      screen.queryByRole('img', { name: 'Alerta por diferencia alta' }),
+    ).toBeNull()
+
+    fireEvent.change(screen.getByLabelText('Peso recibido (kg)'), {
+      target: { value: '45' },
+    })
+    expect(
+      screen.getByText('Diferencia: 10.0% menos respecto al peso publicado.'),
+    ).toBeTruthy()
+    expect(
+      screen.getByRole('img', { name: 'Alerta por diferencia alta' }),
+    ).toBeTruthy()
+  })
+
+  it('mantiene las reservas propias en el dashboard y permite confirmarlas', async () => {
+    const lot = createLot({
+      status: 'RESERVADO',
+      requires_cold_chain: false,
+    })
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([createReservation(lot)])
+      .mockResolvedValueOnce({
+        ...lot,
+        status: 'COMPLETADO',
+        received_weight_kg: '10.5',
+      })
+    renderComedor()
+
+    await screen.findByRole('heading', { name: 'Mis reservas' })
+    expect(screen.getByText('Verduras de estación')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar recepción' }))
+    fireEvent.change(screen.getByLabelText('Peso recibido (kg)'), {
+      target: { value: '10.5' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Completar recepción' }))
+
+    await screen.findByText('Recepción confirmada: 10.5 kg recibidos.')
+    expect(apiRequest).toHaveBeenLastCalledWith(
+      '/lotes/lot-1/confirmar-recepcion',
+      expect.objectContaining({
+        method: 'POST',
+        token: session.token,
+        body: {
+          received_weight_kg: 10.5,
+          received_temperature_c: null,
+        },
+      }),
+    )
+  })
+
+  it('espera a que se entregue el transporte antes de mostrar la confirmación', async () => {
+    const lot = createLot({ status: 'RESERVADO' })
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([createReservation(lot, 'ASIGNADA')])
+    renderComedor()
+
+    await screen.findByText('Transporte asignado; pendiente de recojo.')
+    expect(
+      screen.queryByRole('button', { name: 'Confirmar recepción' }),
+    ).toBeNull()
   })
 })
 
@@ -428,11 +624,172 @@ describe('paneles de operaciones', () => {
 
     await screen.findByText('Verduras')
     fireEvent.click(screen.getByRole('button', { name: 'Aceptar ruta' }))
-    await screen.findByText('Solicitud asignada a tu cuenta.')
+    await screen.findByRole('button', { name: 'Marcar recogida' })
     expect(apiRequest).toHaveBeenLastCalledWith(
       '/transporte/solicitudes/transport-1/aceptacion',
       expect.objectContaining({ method: 'POST', token: session.token }),
     )
+  })
+
+  it('permite recoger y entregar una ruta asignada en secuencia', async () => {
+    const assignedRequest = {
+      id: 'transport-1',
+      lot_id: 'lot-1',
+      category: 'Frescos',
+      description: 'Verduras',
+      weight_kg: '5',
+      requires_cold_chain: false,
+      pickup_address: 'Mercado',
+      delivery_address: 'Comedor',
+      status: 'ASIGNADA',
+    }
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce([assignedRequest])
+      .mockResolvedValueOnce({ ...assignedRequest, status: 'RECOGIDA' })
+      .mockResolvedValueOnce({ ...assignedRequest, status: 'ENTREGADA' })
+    renderWithAuth(<LogisticaDashboardPage />)
+
+    await screen.findByText('Verduras')
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar recogida' }))
+    await screen.findByRole('button', { name: 'Marcar entrega' })
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar entrega' }))
+    await screen.findByText('Entrega registrada.')
+
+    expect(apiRequest).toHaveBeenNthCalledWith(
+      2,
+      '/transporte/solicitudes/transport-1/recoger',
+      expect.objectContaining({ method: 'POST', token: session.token }),
+    )
+    expect(apiRequest).toHaveBeenNthCalledWith(
+      3,
+      '/transporte/solicitudes/transport-1/entregar',
+      expect.objectContaining({ method: 'POST', token: session.token }),
+    )
+  })
+
+  it('permite corregir una entrega propia y volver a marcarla', async () => {
+    const request = {
+      id: 'transport-1',
+      lot_id: 'lot-1',
+      category: 'Frescos',
+      description: 'Verduras',
+      weight_kg: '5',
+      requires_cold_chain: false,
+      pickup_address: 'Mercado',
+      delivery_address: 'Comedor',
+      driver_id: 'driver-1',
+      status: 'ENTREGADA',
+      lot_status: 'RESERVADO',
+    }
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce([request])
+      .mockResolvedValueOnce({
+        ...request,
+        status: 'RECOGIDA',
+        delivered_at: null,
+      })
+    renderWithAuth(<LogisticaDashboardPage />, {
+      auth: { session: { ...session, userId: 'driver-1' } },
+    })
+
+    await screen.findByRole('button', { name: 'Corregir entrega' })
+    fireEvent.click(screen.getByRole('button', { name: 'Corregir entrega' }))
+
+    await screen.findByRole('button', { name: 'Marcar entrega' })
+    expect(screen.getByText(
+      'Entrega corregida. Marca nuevamente la entrega cuando corresponda.',
+    )).toBeTruthy()
+    expect(window.confirm).toHaveBeenCalledOnce()
+    expect(apiRequest).toHaveBeenLastCalledWith(
+      '/transporte/solicitudes/transport-1/corregir-entrega',
+      expect.objectContaining({ method: 'POST', token: session.token }),
+    )
+  })
+
+  it('no envía la corrección si el voluntario cancela la confirmación', async () => {
+    const request = {
+      id: 'transport-1',
+      lot_id: 'lot-1',
+      category: 'Frescos',
+      description: 'Verduras',
+      weight_kg: '5',
+      requires_cold_chain: false,
+      pickup_address: 'Mercado',
+      delivery_address: 'Comedor',
+      driver_id: 'driver-1',
+      status: 'ENTREGADA',
+      lot_status: 'RESERVADO',
+    }
+    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    vi.mocked(apiRequest).mockResolvedValueOnce([request])
+    renderWithAuth(<LogisticaDashboardPage />, {
+      auth: { session: { ...session, userId: 'driver-1' } },
+    })
+
+    await screen.findByRole('button', { name: 'Corregir entrega' })
+    fireEvent.click(screen.getByRole('button', { name: 'Corregir entrega' }))
+
+    expect(window.confirm).toHaveBeenCalledOnce()
+    expect(apiRequest).toHaveBeenCalledOnce()
+    expect(screen.getByText('Entrega registrada.')).toBeTruthy()
+  })
+
+  it('oculta la corrección cuando el comedor ya confirmó la recepción', async () => {
+    const request = {
+      id: 'transport-1',
+      lot_id: 'lot-1',
+      category: 'Frescos',
+      description: 'Verduras',
+      weight_kg: '5',
+      requires_cold_chain: false,
+      pickup_address: 'Mercado',
+      delivery_address: 'Comedor',
+      driver_id: 'driver-1',
+      status: 'ENTREGADA',
+      lot_status: 'COMPLETADO',
+    }
+    vi.mocked(apiRequest).mockResolvedValueOnce([request])
+    renderWithAuth(<LogisticaDashboardPage />, {
+      auth: { session: { ...session, userId: 'driver-1' } },
+    })
+
+    await screen.findByText('Recepción confirmada por el comedor.')
+
+    expect(
+      screen.queryByRole('button', { name: 'Corregir entrega' }),
+    ).toBeNull()
+  })
+
+  it('actualiza el dashboard cuando la recepción se confirma en otra sesión', async () => {
+    const request = {
+      id: 'transport-1',
+      lot_id: 'lot-1',
+      category: 'Frescos',
+      description: 'Verduras',
+      weight_kg: '5',
+      requires_cold_chain: false,
+      pickup_address: 'Mercado',
+      delivery_address: 'Comedor',
+      driver_id: 'driver-1',
+      status: 'ENTREGADA',
+      lot_status: 'RESERVADO',
+    }
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce([request])
+      .mockResolvedValueOnce([{ ...request, lot_status: 'COMPLETADO' }])
+    renderWithAuth(<LogisticaDashboardPage />, {
+      auth: { session: { ...session, userId: 'driver-1' } },
+    })
+
+    await screen.findByRole('button', { name: 'Corregir entrega' })
+    window.dispatchEvent(new Event('focus'))
+
+    await screen.findByText('Recepción confirmada por el comedor.')
+    expect(
+      screen.queryByRole('button', { name: 'Corregir entrega' }),
+    ).toBeNull()
+    expect(apiRequest).toHaveBeenCalledTimes(2)
   })
 
   it('muestra el conflicto al intentar aceptar una ruta ya asignada', async () => {

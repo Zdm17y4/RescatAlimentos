@@ -7,15 +7,15 @@ const processSteps = [
   },
   {
     number: '02',
-    title: 'La plataforma busca cercanía',
+    title: 'El comedor consulta los lotes',
     description:
-      'El sistema cruza la ubicación del donante con comedores registrados y les muestra lotes disponibles en su zona. El radio menor a 5 km es una referencia del diseño.',
+      'El comedor revisa los lotes disponibles y la información publicada por los donantes antes de reservar.',
   },
   {
     number: '03',
     title: 'El comedor reserva y elige',
     description:
-      'La organización evalúa cercanía, cantidad y necesidad del comedor antes de reservar. Puede recogerlo con movilidad propia dentro de la ventana asignada o solicitar transporte.',
+      'La organización evalúa la cantidad y necesidad del comedor antes de reservar. Puede recogerlo con movilidad propia o solicitar transporte.',
   },
   {
     number: '04',
@@ -27,7 +27,7 @@ const processSteps = [
     number: '05',
     title: 'Se verifica la recepción',
     description:
-      'En el comedor se revisan el estado, el peso real y la temperatura cuando corresponda. La recepción se confirma con un PIN digital de cuatro dígitos.',
+      'En el comedor se revisan el estado, el peso real y la temperatura cuando corresponda. La recepción se confirma directamente.',
   },
   {
     number: '06',

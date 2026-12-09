@@ -11,6 +11,7 @@ from app.api.dependencies import (
 from app.db.models import LotStatus, UserRole
 from app.schemas import (
     ConfirmarRecepcionRequest,
+    ComedorReservaRead,
     LoteCreate,
     LoteRead,
     ReservaCreate,
@@ -38,6 +39,18 @@ def crear_lote(
     return LoteService(uow).crear(data, actor.user_id)
 
 
+@router.get(
+    "/lotes/mis-publicaciones",
+    response_model=list[LoteRead],
+    tags=["Lotes"],
+)
+def listar_publicaciones_donante(
+    uow: UowDependency,
+    actor: Annotated[AuthenticatedActor, Depends(require_role(UserRole.DONANTE))],
+) -> list[LoteRead]:
+    return LoteService(uow).listar_publicaciones_donante(actor.user_id)
+
+
 @router.get("/lotes", response_model=list[LoteRead], tags=["Lotes"])
 def listar_lotes(
     uow: UowDependency,
@@ -47,6 +60,18 @@ def listar_lotes(
     return LoteService(uow).listar(estado)
 
 
+@router.get(
+    "/lotes/mis-reservas",
+    response_model=list[ComedorReservaRead],
+    tags=["Reservas"],
+)
+def listar_reservas_comedor(
+    uow: UowDependency,
+    actor: Annotated[AuthenticatedActor, Depends(require_role(UserRole.COMEDOR))],
+) -> list[ComedorReservaRead]:
+    return LoteService(uow).listar_reservas_comedor(actor.user_id)
+
+
 @router.get("/lotes/{lote_id}", response_model=LoteRead, tags=["Lotes"])
 def obtener_lote(
     lote_id: UUID,
@@ -54,6 +79,19 @@ def obtener_lote(
     _: Annotated[AuthenticatedActor, Depends(require_role(UserRole.COMEDOR))],
 ) -> LoteRead:
     return LoteService(uow).obtener(lote_id)
+
+
+@router.delete(
+    "/lotes/{lote_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["Lotes"],
+)
+def eliminar_lote(
+    lote_id: UUID,
+    uow: UowDependency,
+    actor: Annotated[AuthenticatedActor, Depends(require_role(UserRole.DONANTE))],
+) -> None:
+    LoteService(uow).eliminar_publicacion(lote_id, actor.user_id)
 
 
 @router.post(
@@ -137,3 +175,16 @@ def entregar_solicitud_transporte(
     actor: Annotated[AuthenticatedActor, Depends(require_role(UserRole.DRIVER))],
 ) -> SolicitudTransporteRead:
     return TransporteService(uow).entregar(solicitud_id, actor.user_id)
+
+
+@router.post(
+    "/transporte/solicitudes/{solicitud_id}/corregir-entrega",
+    response_model=SolicitudTransporteRead,
+    tags=["Transporte"],
+)
+def corregir_entrega_solicitud_transporte(
+    solicitud_id: UUID,
+    uow: UowDependency,
+    actor: Annotated[AuthenticatedActor, Depends(require_role(UserRole.DRIVER))],
+) -> SolicitudTransporteRead:
+    return TransporteService(uow).corregir_entrega(solicitud_id, actor.user_id)

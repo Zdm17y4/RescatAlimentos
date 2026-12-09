@@ -28,6 +28,18 @@
   font-weight: 600;
 }
 
+.recepcion-form {
+  display: grid;
+  gap: 12px;
+  width: min(100%, 420px);
+  margin: 8px 0;
+}
+
+.peso-diferencia-alta {
+  color: #8f1d14;
+  font-weight: 600;
+}
+
 .prototipo-button-secondary {
   color: var(--teal);
   background: var(--white);
@@ -154,6 +166,32 @@
   gap: 20px;
   width: min(100%, 1180px);
   margin: 0 auto;
+}
+
+.comedor-lotes-section {
+  margin: 0 auto 36px;
+}
+
+.comedor-lotes-section h2 {
+  width: min(100%, 1180px);
+  margin: 0 auto 18px;
+  color: var(--teal);
+  font-family: var(--heading-font);
+  font-size: clamp(24px, 3vw, 32px);
+  text-transform: uppercase;
+}
+
+.donante-publicaciones {
+  width: min(100%, 1180px);
+  margin: 36px auto 0;
+}
+
+.donante-publicaciones h2 {
+  margin: 0 0 18px;
+  color: var(--teal);
+  font-family: var(--heading-font);
+  font-size: clamp(24px, 3vw, 32px);
+  text-transform: uppercase;
 }
 
 .rutas-grid {

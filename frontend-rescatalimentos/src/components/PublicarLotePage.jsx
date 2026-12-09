@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { apiRequest } from '../api/client.js'
+import { apiRequest, mapLote } from '../api/client.js'
 import { useAuth } from '../context/useAuth.js'
 
 const categorias = ['Frescos', 'Lácteos', 'Carnes', 'Abarrotes']
@@ -31,6 +31,26 @@ function PublicarLotePage() {
   const [mensaje, setMensaje] = useState('')
   const [errorApi, setErrorApi] = useState('')
   const [publicando, setPublicando] = useState(false)
+  const [publicaciones, setPublicaciones] = useState([])
+  const [cargandoPublicaciones, setCargandoPublicaciones] = useState(true)
+  const [eliminandoId, setEliminandoId] = useState('')
+
+  useEffect(() => {
+    let active = true
+    apiRequest('/lotes/mis-publicaciones', { token: session.token })
+      .then((result) => {
+        if (active) setPublicaciones(result.map(mapLote))
+      })
+      .catch((error) => {
+        if (active) setErrorApi(error.message)
+      })
+      .finally(() => {
+        if (active) setCargandoPublicaciones(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [session.token])
 
   function actualizarCampo(evento) {
     const { checked, name, type, value } = evento.target
@@ -90,7 +110,7 @@ function PublicarLotePage() {
 
     setPublicando(true)
     try {
-      await apiRequest('/lotes', {
+      const createdLot = await apiRequest('/lotes', {
         method: 'POST',
         token: session.token,
         body: {
@@ -103,6 +123,7 @@ function PublicarLotePage() {
           image_url: valores.imageUrl.trim() || null,
         },
       })
+      setPublicaciones((current) => [mapLote(createdLot), ...current])
       setMensaje('Lote publicado correctamente y guardado en el backend.')
       setValores(valoresIniciales)
       setErrores({})
@@ -113,6 +134,40 @@ function PublicarLotePage() {
     }
   }
 
+  async function eliminarPublicacion(lote) {
+    const confirmado = window.confirm(
+      `¿Eliminar la publicación "${lote.descripcion}"? Esta acción no se puede deshacer.`,
+    )
+    if (!confirmado) return
+
+    setErrorApi('')
+    setMensaje('')
+    setEliminandoId(lote.id)
+    try {
+      await apiRequest(`/lotes/${encodeURIComponent(lote.id)}`, {
+        method: 'DELETE',
+        token: session.token,
+      })
+      setPublicaciones((current) =>
+        current.filter((publicacion) => publicacion.id !== lote.id),
+      )
+      setMensaje('La publicación fue eliminada.')
+    } catch (error) {
+      setErrorApi(error.message)
+    } finally {
+      setEliminandoId('')
+    }
+  }
+
+  function textoEstado(estado) {
+    const estados = {
+      DISPONIBLE: 'Disponible',
+      RESERVADO: 'Reservado',
+      COMPLETADO: 'Completado',
+    }
+    return estados[estado] || estado
+  }
+
   function campoConError(nombre) {
     return errores[nombre] ? `${nombre}-error` : undefined
   }
@@ -120,7 +175,7 @@ function PublicarLotePage() {
   return (
     <main className="access-page section-padding prototipo-page">
       <header className="access-heading">
-        <p className="eyebrow">Donante · Conectado al backend</p>
+        <p className="eyebrow">Donante</p>
         <h1>Publicar un lote</h1>
         <p>
           Comparte alimentos aptos para el consumo. La publicación estará
@@ -308,7 +363,6 @@ function PublicarLotePage() {
             <div className="lote-card-content">
               <div className="lote-card-heading">
                 <span className="lote-badge">{valores.categoria || 'Categoría'}</span>
-                <span className="lote-distancia">Distancia no disponible</span>
               </div>
               <h2>{valores.descripcion || 'Nombre del alimento'}</h2>
               <p className="lote-peso">{valores.pesoKg || '—'} kg</p>
@@ -331,6 +385,56 @@ function PublicarLotePage() {
           </article>
         </aside>
       </div>
+      <section
+        aria-labelledby="mis-publicaciones-titulo"
+        className="donante-publicaciones"
+      >
+        <h2 id="mis-publicaciones-titulo">Mis lotes publicados</h2>
+        {cargandoPublicaciones ? (
+          <p role="status">Cargando tus publicaciones…</p>
+        ) : publicaciones.length ? (
+          <div aria-label="Mis lotes publicados" className="lotes-grid">
+            {publicaciones.map((lote) => (
+              <article className="lote-card" key={lote.id}>
+                <div className="lote-card-content">
+                  <div className="lote-card-heading">
+                    <span className="lote-badge">{lote.categoria}</span>
+                    <span
+                      className={`ruta-estado ruta-estado-${lote.estado.toLowerCase()}`}
+                    >
+                      {textoEstado(lote.estado)}
+                    </span>
+                  </div>
+                  <h3>{lote.descripcion}</h3>
+                  <p className="lote-peso">{lote.pesoKg} kg</p>
+                  {lote.estado === 'DISPONIBLE' ? (
+                    <button
+                      className="button prototipo-button-secondary"
+                      disabled={eliminandoId === lote.id}
+                      onClick={() => eliminarPublicacion(lote)}
+                      type="button"
+                    >
+                      {eliminandoId === lote.id
+                        ? 'Eliminando…'
+                        : 'Eliminar publicación'}
+                    </button>
+                  ) : (
+                    <p className="form-message" role="status">
+                      {lote.estado === 'RESERVADO'
+                        ? 'No puedes eliminar un lote reservado.'
+                        : 'No puedes eliminar un lote completado.'}
+                    </p>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p className="prototipo-empty" role="status">
+            Aún no has publicado lotes.
+          </p>
+        )}
+      </section>
     </main>
   )
 }
