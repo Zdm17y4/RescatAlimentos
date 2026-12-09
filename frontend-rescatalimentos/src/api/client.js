@@ -73,6 +73,20 @@ export function mapLote(lote) {
     estado: lote.status,
     origen: 'API',
     pickupAddress: lote.pickup_address,
+    pesoRecibidoKg: lote.received_weight_kg === null || lote.received_weight_kg === undefined
+      ? null
+      : Number(lote.received_weight_kg),
+    temperaturaRecibidaC: lote.received_temperature_c === null || lote.received_temperature_c === undefined
+      ? null
+      : Number(lote.received_temperature_c),
+    confirmadoAt: lote.confirmed_at || null,
+  }
+}
+
+export function mapComedorReserva(reserva) {
+  return {
+    ...mapLote(reserva.lote),
+    estadoTransporte: reserva.transport_status,
   }
 }
 
@@ -80,6 +94,7 @@ export function mapSolicitudTransporte(solicitud) {
   return {
     id: solicitud.id,
     loteId: solicitud.lot_id,
+    estadoLote: solicitud.lot_status,
     descripcion: solicitud.description,
     categoria: solicitud.category,
     pesoKg: Number(solicitud.weight_kg),
@@ -88,6 +103,9 @@ export function mapSolicitudTransporte(solicitud) {
     puntoRecojo: solicitud.pickup_address,
     puntoEntrega: solicitud.delivery_address,
     estado: solicitud.status,
+    recogidaAt: solicitud.picked_up_at || null,
+    entregadaAt: solicitud.delivered_at || null,
+    conductorId: solicitud.driver_id || null,
   }
 }
 

@@ -60,11 +60,8 @@ function AdminDashboardPage() {
   return (
     <main className="access-page section-padding prototipo-page">
       <header className="access-heading">
-        <p className="eyebrow">Administración · Conectado al backend</p>
+        <p className="eyebrow">Administración</p>
         <h1>Revisión de cuentas</h1>
-        <p>
-          Revisa las cuentas pendientes de activación en el backend.
-        </p>
       </header>
 
       {errorApi && (
@@ -83,7 +80,6 @@ function AdminDashboardPage() {
       <section aria-labelledby="admin-solicitudes-titulo" className="admin-solicitudes">
         <div className="admin-solicitudes-heading">
           <h2 id="admin-solicitudes-titulo">Solicitudes de registro</h2>
-          <p>Registros reales recibidos por la API.</p>
         </div>
         {loading ? (
           <p role="status">Cargando solicitudes…</p>
@@ -129,7 +125,6 @@ function AdminDashboardPage() {
                   </div>
                 ) : (
                   <p className="form-message">
-                    Decisión registrada en el backend.
                   </p>
                 )}
               </article>

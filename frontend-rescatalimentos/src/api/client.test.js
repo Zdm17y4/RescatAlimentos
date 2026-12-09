@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiError,
   apiRequest,
+  mapComedorReserva,
   mapLote,
   mapSolicitudTransporte,
   mapUsuario,
@@ -86,6 +87,29 @@ describe('apiRequest', () => {
 })
 
 describe('mapeo de respuestas de la API', () => {
+  it('mapea las reservas del comedor y el estado del transporte', () => {
+    expect(
+      mapComedorReserva({
+        lote: {
+          id: 'lot-1',
+          category: 'Frescos',
+          description: 'Verduras',
+          weight_kg: '2.5',
+          expires_at: '2030-01-01T10:00:00Z',
+          requires_cold_chain: false,
+          image_url: null,
+          status: 'RESERVADO',
+          pickup_address: 'Mercado',
+        },
+        transport_status: 'ENTREGADA',
+      }),
+    ).toMatchObject({
+      id: 'lot-1',
+      estado: 'RESERVADO',
+      estadoTransporte: 'ENTREGADA',
+    })
+  })
+
   it('mapea lotes, solicitudes de transporte y usuarios', () => {
     expect(
       mapLote({
@@ -98,6 +122,9 @@ describe('mapeo de respuestas de la API', () => {
         image_url: null,
         status: 'DISPONIBLE',
         pickup_address: 'Mercado',
+        received_weight_kg: '2.25',
+        received_temperature_c: '4.5',
+        confirmed_at: '2030-01-01T12:00:00Z',
       }),
     ).toMatchObject({
       id: 'lot-1',
@@ -105,6 +132,9 @@ describe('mapeo de respuestas de la API', () => {
       imagen: '',
       estado: 'DISPONIBLE',
       origen: 'API',
+      pesoRecibidoKg: 2.25,
+      temperaturaRecibidaC: 4.5,
+      confirmadoAt: '2030-01-01T12:00:00Z',
     })
 
     expect(
@@ -118,10 +148,12 @@ describe('mapeo de respuestas de la API', () => {
         pickup_address: 'Mercado',
         delivery_address: 'Comedor',
         status: 'DISPONIBLE',
+        lot_status: 'RESERVADO',
       }),
     ).toMatchObject({
       id: 'request-1',
       loteId: 'lot-1',
+      estadoLote: 'RESERVADO',
       pesoKg: 2.5,
       puntoRecojo: 'Mercado',
       puntoEntrega: 'Comedor',

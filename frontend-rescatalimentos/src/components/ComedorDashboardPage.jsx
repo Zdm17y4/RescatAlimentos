@@ -1,6 +1,10 @@
 import { Link, useParams } from 'react-router-dom'
 import { useEffect, useState } from 'react'
-import { apiRequest, mapLote } from '../api/client.js'
+import {
+  apiRequest,
+  mapComedorReserva,
+  mapLote,
+} from '../api/client.js'
 import { useAuth } from '../context/useAuth.js'
 
 function formatearVencimiento(valor) {
@@ -12,23 +16,188 @@ function formatearVencimiento(valor) {
   }).format(fecha)
 }
 
-function NavegacionPrototipo({ detalle = false }) {
+function NavegacionDetalle() {
   return (
     <nav aria-label="Navegación del prototipo" className="prototipo-nav">
-      <Link
-        aria-current={detalle ? undefined : 'page'}
-        className="button button-primary"
-        to="/comedor/dashboard"
-      >
+      <Link className="button button-primary" to="/comedor/dashboard">
         Ver lotes disponibles
       </Link>
     </nav>
   )
 }
 
+function estadoTransporteTexto(estado) {
+  const estados = {
+    DISPONIBLE: 'Esperando que un voluntario acepte el transporte.',
+    ASIGNADA: 'Transporte asignado; pendiente de recojo.',
+    RECOGIDA: 'Lote recogido; pendiente de entrega.',
+    ENTREGADA: 'Entrega registrada. Confirma la recepción.',
+  }
+  return estados[estado] || ''
+}
+
+const UMBRAL_ALERTA_DIFERENCIA_PESO = 10
+
+function calcularDiferenciaPeso(pesoPublicado, pesoRecibido) {
+  if (!pesoRecibido.trim()) return null
+
+  const publicado = Number(pesoPublicado)
+  const recibido = Number(pesoRecibido)
+  if (
+    !Number.isFinite(publicado) ||
+    publicado <= 0 ||
+    !Number.isFinite(recibido)
+  ) {
+    return null
+  }
+
+  const diferenciaKg =
+    Math.round(Math.abs(recibido - publicado) * 100) / 100
+  if (diferenciaKg === 0) return null
+
+  const porcentaje = Math.round((diferenciaKg / publicado) * 1000) / 10
+  return {
+    porcentaje,
+    direccion: recibido < publicado ? 'menos' : 'más',
+    esAlta: porcentaje >= UMBRAL_ALERTA_DIFERENCIA_PESO,
+  }
+}
+
+function AccionConfirmarRecepcion({ lote, onConfirmar }) {
+  const [mostrarFormulario, setMostrarFormulario] = useState(false)
+  const [pesoRecibido, setPesoRecibido] = useState('')
+  const [temperaturaRecibida, setTemperaturaRecibida] = useState('')
+  const [error, setError] = useState('')
+  const [guardando, setGuardando] = useState(false)
+  const diferenciaPeso = calcularDiferenciaPeso(lote.pesoKg, pesoRecibido)
+
+  async function confirmar() {
+    setError('')
+    const peso = Number(pesoRecibido)
+    if (!pesoRecibido || !Number.isFinite(peso) || peso <= 0) {
+      setError('Ingresa un peso recibido mayor que 0 kg.')
+      return
+    }
+
+    const temperatura = temperaturaRecibida.trim() === ''
+      ? null
+      : Number(temperaturaRecibida)
+    if (
+      lote.requiereFrio &&
+      (temperatura === null || !Number.isFinite(temperatura))
+    ) {
+      setError('Ingresa una temperatura válida para este lote.')
+      return
+    }
+
+    setGuardando(true)
+    try {
+      await onConfirmar(lote.id, {
+        received_weight_kg: peso,
+        received_temperature_c: lote.requiereFrio ? temperatura : null,
+      })
+      setMostrarFormulario(false)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  if (!mostrarFormulario) {
+    return (
+      <button
+        className="button button-primary"
+        onClick={() => setMostrarFormulario(true)}
+        type="button"
+      >
+        Confirmar recepción
+      </button>
+    )
+  }
+
+  return (
+    <div className="recepcion-form">
+      {error && (
+        <p className="form-error-summary" role="alert">
+          {error}
+        </p>
+      )}
+      <p className="form-message">
+        Peso publicado:{' '}
+        {Number(lote.pesoKg).toLocaleString('es-PE', {
+          maximumFractionDigits: 2,
+        })}{' '}
+        kg
+      </p>
+      <label className="lote-campo" htmlFor={`receivedWeight-${lote.id}`}>
+        Peso recibido (kg)
+        <input
+          id={`receivedWeight-${lote.id}`}
+          min="0.01"
+          step="0.01"
+          type="number"
+          value={pesoRecibido}
+          onChange={(event) => setPesoRecibido(event.target.value)}
+        />
+      </label>
+      {diferenciaPeso && (
+        <p
+          className={
+            diferenciaPeso.esAlta
+              ? 'form-message peso-diferencia-alta'
+              : 'form-message'
+          }
+          role="status"
+        >
+          {diferenciaPeso.esAlta && (
+            <span aria-label="Alerta por diferencia alta" role="img">
+              ⚠️{' '}
+            </span>
+          )}
+          Diferencia: {diferenciaPeso.porcentaje.toFixed(1)}%{' '}
+          {diferenciaPeso.direccion} respecto al peso publicado.
+        </p>
+      )}
+      {lote.requiereFrio && (
+        <label
+          className="lote-campo"
+          htmlFor={`receivedTemperature-${lote.id}`}
+        >
+          Temperatura recibida (°C)
+          <input
+            id={`receivedTemperature-${lote.id}`}
+            step="0.01"
+            type="number"
+            value={temperaturaRecibida}
+            onChange={(event) => setTemperaturaRecibida(event.target.value)}
+          />
+        </label>
+      )}
+      <button
+        className="button button-primary"
+        disabled={guardando}
+        onClick={confirmar}
+        type="button"
+      >
+        {guardando ? 'Confirmando…' : 'Completar recepción'}
+      </button>
+      <button
+        className="button prototipo-button-secondary"
+        disabled={guardando}
+        onClick={() => setMostrarFormulario(false)}
+        type="button"
+      >
+        Cancelar
+      </button>
+    </div>
+  )
+}
+
 function DetalleLote({
   lote,
   reservarLote,
+  confirmarRecepcionLote,
 }) {
   const [reservado, setReservado] = useState(false)
   const [mostrarOpcionesMovilidad, setMostrarOpcionesMovilidad] = useState(false)
@@ -63,11 +232,11 @@ function DetalleLote({
   return (
     <main className="access-page section-padding prototipo-page">
       <header className="access-heading">
-        <p className="eyebrow">Comedor · Conectado al backend</p>
+        <p className="eyebrow">Comedor</p>
         <h1>Detalle del lote</h1>
         <p>Revisa la información antes de aceptar la reserva.</p>
       </header>
-      <NavegacionPrototipo detalle />
+      <NavegacionDetalle />
       {requestError && (
         <p className="form-error-summary" role="alert">
           {requestError}
@@ -100,10 +269,39 @@ function DetalleLote({
             </div>
             <div>
               <dt>Estado</dt>
-              <dd>{lote.estado === 'DISPONIBLE' ? 'Disponible' : 'Reservado'}</dd>
+              <dd>
+                {{
+                  DISPONIBLE: 'Disponible',
+                  RESERVADO: 'Reservado',
+                  COMPLETADO: 'Completado',
+                }[lote.estado] || lote.estado}
+              </dd>
             </div>
           </dl>
-          <p className="lote-origen">Información obtenida del backend</p>
+          {lote.estado === 'COMPLETADO' && (
+            <p className="form-message" role="status">
+              Recepción confirmada. El lote fue completado.
+            </p>
+          )}
+          {lote.estado === 'RESERVADO' && lote.esReservaPropia &&
+            (!lote.estadoTransporte || lote.estadoTransporte === 'ENTREGADA') && (
+              <AccionConfirmarRecepcion
+                lote={lote}
+                onConfirmar={confirmarRecepcionLote}
+              />
+            )}
+          {lote.estado === 'RESERVADO' && lote.esReservaPropia &&
+            lote.estadoTransporte &&
+            lote.estadoTransporte !== 'ENTREGADA' && (
+              <p className="form-message" role="status">
+                {estadoTransporteTexto(lote.estadoTransporte)}
+              </p>
+            )}
+          {lote.estado === 'RESERVADO' && !lote.esReservaPropia && (
+            <p className="form-message" role="status">
+              Este lote está reservado por otro comedor.
+            </p>
+          )}
           {reservado && (
             <p className="form-message" role="status">
               {transportRequested
@@ -175,10 +373,59 @@ function DetalleLote({
   )
 }
 
+function TarjetaReserva({ lote, onConfirmar }) {
+  const puedeConfirmar =
+    lote.estado === 'RESERVADO' &&
+    (!lote.estadoTransporte || lote.estadoTransporte === 'ENTREGADA')
+
+  return (
+    <article className="lote-card" key={lote.id}>
+      <div className="lote-card-content">
+        <div className="lote-card-heading">
+          <span className="lote-badge">{lote.categoria}</span>
+          <span className={`ruta-estado ruta-estado-${lote.estado.toLowerCase()}`}>
+            {lote.estado === 'COMPLETADO' ? 'Completado' : 'Reservado'}
+          </span>
+        </div>
+        <h3>{lote.descripcion}</h3>
+        <p className="lote-peso">{lote.pesoKg} kg declarados</p>
+        {lote.estado === 'COMPLETADO' ? (
+          <p className="form-message" role="status">
+            Recepción confirmada
+            {lote.pesoRecibidoKg !== null &&
+              lote.pesoRecibidoKg !== undefined &&
+              `: ${lote.pesoRecibidoKg} kg recibidos`}.
+          </p>
+        ) : puedeConfirmar ? (
+          <>
+            <p className="form-message" role="status">
+              {lote.estadoTransporte === 'ENTREGADA'
+                ? 'El voluntario registró la entrega.'
+                : 'Reserva con movilidad propia.'}
+            </p>
+            <AccionConfirmarRecepcion lote={lote} onConfirmar={onConfirmar} />
+          </>
+        ) : (
+          <p className="form-message" role="status">
+            {estadoTransporteTexto(lote.estadoTransporte)}
+          </p>
+        )}
+        <Link
+          className="back-link prototipo-back-link"
+          to={`/comedor/lote/${lote.id}`}
+        >
+          Ver detalle del lote
+        </Link>
+      </div>
+    </article>
+  )
+}
+
 function ComedorDashboardPage() {
   const { id } = useParams()
   const { session } = useAuth()
   const [lotes, setLotes] = useState([])
+  const [misReservas, setMisReservas] = useState([])
   const [loteDetalle, setLoteDetalle] = useState(null)
   const [requestState, setRequestState] = useState({
     key: '',
@@ -193,17 +440,35 @@ function ComedorDashboardPage() {
   useEffect(() => {
     let active = true
     const path = id ? `/lotes/${encodeURIComponent(id)}` : '/lotes'
-    apiRequest(path, { token: session.token })
-      .then((result) => {
+    Promise.all([
+      apiRequest(path, { token: session.token }),
+      apiRequest('/lotes/mis-reservas', { token: session.token }),
+    ])
+      .then(([result, reservations]) => {
         if (!active) return
-        if (id) setLoteDetalle(mapLote(result))
-        else setLotes(result.map(mapLote))
+        const mappedReservations = reservations.map(mapComedorReserva)
+        if (id) {
+          const ownReservation = mappedReservations.find(
+            (reservation) => reservation.id === result.id,
+          )
+          setLoteDetalle({
+            ...mapLote(result),
+            esReservaPropia: Boolean(ownReservation),
+            estadoTransporte: ownReservation?.estadoTransporte ?? null,
+          })
+        } else {
+          setLotes(result.map(mapLote))
+          setMisReservas(mappedReservations)
+        }
         setRequestState({ key: requestKey, loading: false, error: '' })
       })
       .catch((error) => {
         if (!active) return
         if (id) setLoteDetalle(null)
-        else setLotes([])
+        else {
+          setLotes([])
+          setMisReservas([])
+        }
         setRequestState({
           key: requestKey,
           loading: false,
@@ -221,9 +486,55 @@ function ComedorDashboardPage() {
       { method: 'POST', token: session.token, body },
     )
     setLoteDetalle((current) =>
-      current ? { ...current, estado: 'RESERVADO' } : current,
+      current
+        ? {
+            ...current,
+            estado: 'RESERVADO',
+            esReservaPropia: true,
+            estadoTransporte: reservation.transport_request_id
+              ? 'DISPONIBLE'
+              : null,
+          }
+        : current,
     )
     return reservation
+  }
+
+  async function confirmarRecepcionLote(loteId, body) {
+    const result = await apiRequest(
+      `/lotes/${encodeURIComponent(loteId)}/confirmar-recepcion`,
+      { method: 'POST', token: session.token, body },
+    )
+    setLoteDetalle((current) =>
+      current
+        ? {
+            ...current,
+            estado: result.status,
+            pesoRecibidoKg: Number(result.received_weight_kg),
+            temperaturaRecibidaC: result.received_temperature_c === null
+              ? null
+              : Number(result.received_temperature_c),
+            confirmadoAt: result.confirmed_at,
+          }
+        : current,
+    )
+    setMisReservas((current) =>
+      current.map((reservation) =>
+        reservation.id === loteId
+          ? {
+              ...reservation,
+              estado: result.status,
+              pesoRecibidoKg: Number(result.received_weight_kg),
+              temperaturaRecibidaC:
+                result.received_temperature_c === null
+                  ? null
+                  : Number(result.received_temperature_c),
+              confirmadoAt: result.confirmed_at,
+            }
+          : reservation,
+      ),
+    )
+    return result
   }
 
   if (id) {
@@ -247,6 +558,7 @@ function ComedorDashboardPage() {
       <DetalleLote
         lote={loteDetalle}
         reservarLote={reservarLote}
+        confirmarRecepcionLote={confirmarRecepcionLote}
       />
     )
   }
@@ -254,21 +566,27 @@ function ComedorDashboardPage() {
   return (
     <main className="access-page section-padding prototipo-page">
       <header className="access-heading">
-        <p className="eyebrow">Comedor · Conectado al backend</p>
-        <h1>Lotes disponibles</h1>
-        <p>Publicaciones disponibles consultadas desde la API.</p>
+        <p className="eyebrow">Comedor</p>
+        <h1>Panel del comedor</h1>
+        <p>Consulta lotes disponibles y da seguimiento a tus reservas.</p>
       </header>
-      <NavegacionPrototipo />
       {errorApi && (
         <p className="form-error-summary" role="alert">
           {errorApi}
         </p>
       )}
       {loading ? (
-        <p role="status">Cargando lotes…</p>
-      ) : lotes.length ? (
-        <section aria-label="Lotes de alimentos disponibles" className="lotes-grid">
-          {lotes.map((lote) => (
+        <p role="status">Cargando lotes y reservas…</p>
+      ) : (
+        <>
+          <section
+            aria-labelledby="available-lots-heading"
+            className="comedor-lotes-section"
+          >
+            <h2 id="available-lots-heading">Lotes disponibles</h2>
+            {lotes.length ? (
+              <div aria-label="Lotes de alimentos disponibles" className="lotes-grid">
+                {lotes.map((lote) => (
             <article className="lote-card" key={lote.id}>
               {lote.imagen ? (
                 <img alt={`Fotografía de ${lote.descripcion}`} src={lote.imagen} />
@@ -297,18 +615,43 @@ function ComedorDashboardPage() {
                     <dd>{lote.donante}</dd>
                   </div>
                 </dl>
-                <span className="lote-origen">Publicado en el backend</span>
                 <Link className="button button-primary lote-ver-detalle" to={`/comedor/lote/${lote.id}`}>
                   Ver detalle y reservar
                 </Link>
               </div>
             </article>
-          ))}
-        </section>
-      ) : (
-        <p className="prototipo-empty" role="status">
-          No hay lotes disponibles en este momento.
-        </p>
+                ))}
+              </div>
+            ) : (
+              <p className="prototipo-empty" role="status">
+                {misReservas.length
+                  ? 'No hay otros lotes disponibles en este momento.'
+                  : 'No hay lotes disponibles en este momento.'}
+              </p>
+            )}
+          </section>
+          <section
+            aria-labelledby="my-reservations-heading"
+            className="comedor-lotes-section"
+          >
+            <h2 id="my-reservations-heading">Mis reservas</h2>
+            {misReservas.length ? (
+              <div aria-label="Mis reservas" className="lotes-grid">
+                {misReservas.map((lote) => (
+                  <TarjetaReserva
+                    key={lote.id}
+                    lote={lote}
+                    onConfirmar={confirmarRecepcionLote}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="prototipo-empty" role="status">
+                Aún no tienes reservas.
+              </p>
+            )}
+          </section>
+        </>
       )}
     </main>
   )

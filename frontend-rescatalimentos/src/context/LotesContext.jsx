@@ -16,7 +16,7 @@ function esLoteValido(lote) {
     typeof lote.requiereFrio === 'boolean' &&
     typeof lote.imagen === 'string' &&
     typeof lote.donante === 'string' &&
-    ['DISPONIBLE', 'RESERVADO'].includes(lote.estado) &&
+    ['DISPONIBLE', 'RESERVADO', 'COMPLETADO'].includes(lote.estado) &&
     typeof lote.origen === 'string'
   )
 }
@@ -33,7 +33,9 @@ function esSolicitudLogisticaValida(solicitud) {
     typeof solicitud.donante === 'string' &&
     typeof solicitud.puntoRecojo === 'string' &&
     typeof solicitud.puntoEntrega === 'string' &&
-    ['DISPONIBLE', 'ASIGNADA'].includes(solicitud.estado)
+    ['DISPONIBLE', 'ASIGNADA', 'RECOGIDA', 'ENTREGADA'].includes(
+      solicitud.estado,
+    )
   )
 }
 

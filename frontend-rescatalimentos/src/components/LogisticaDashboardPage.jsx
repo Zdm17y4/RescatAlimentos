@@ -7,28 +7,59 @@ function LogisticaDashboardPage() {
   const [solicitudes, setSolicitudes] = useState([])
   const [loading, setLoading] = useState(true)
   const [errorApi, setErrorApi] = useState('')
-  const [acceptingId, setAcceptingId] = useState('')
+  const [operatingId, setOperatingId] = useState('')
+  const [notice, setNotice] = useState({ id: '', message: '' })
 
   useEffect(() => {
     let active = true
-    apiRequest('/transporte/solicitudes', { token: session.token })
-      .then((result) => {
-        if (active) setSolicitudes(result.map(mapSolicitudTransporte))
-      })
-      .catch((error) => {
+    let requestPending = false
+    let initialLoad = true
+
+    async function cargarSolicitudes() {
+      if (requestPending) return
+      requestPending = true
+      try {
+        const result = await apiRequest(
+          '/transporte/solicitudes?disponibles=false',
+          { token: session.token },
+        )
+        if (active) {
+          setSolicitudes(result.map(mapSolicitudTransporte))
+          setErrorApi('')
+        }
+      } catch (error) {
         if (active) setErrorApi(error.message)
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
+      } finally {
+        requestPending = false
+        if (active && initialLoad) {
+          setLoading(false)
+          initialLoad = false
+        }
+      }
+    }
+
+    function actualizarSiVisible() {
+      if (document.visibilityState === 'visible') {
+        void cargarSolicitudes()
+      }
+    }
+
+    void cargarSolicitudes()
+    const refreshInterval = window.setInterval(actualizarSiVisible, 5000)
+    window.addEventListener('focus', actualizarSiVisible)
+    document.addEventListener('visibilitychange', actualizarSiVisible)
+
     return () => {
       active = false
+      window.clearInterval(refreshInterval)
+      window.removeEventListener('focus', actualizarSiVisible)
+      document.removeEventListener('visibilitychange', actualizarSiVisible)
     }
   }, [session.token])
 
   async function aceptarRuta(id) {
     setErrorApi('')
-    setAcceptingId(id)
+    setOperatingId(id)
     try {
       const result = await apiRequest(
         `/transporte/solicitudes/${encodeURIComponent(id)}/aceptacion`,
@@ -42,18 +73,66 @@ function LogisticaDashboardPage() {
     } catch (error) {
       setErrorApi(error.message)
     } finally {
-      setAcceptingId('')
+      setOperatingId('')
     }
+  }
+
+  async function actualizarEstado(id, action) {
+    if (
+      action === 'corregir' &&
+      !window.confirm(
+        '¿Corregir la entrega registrada por error? La solicitud volverá a "Recogida" y tendrás que marcar la entrega nuevamente.',
+      )
+    ) {
+      return
+    }
+
+    setErrorApi('')
+    setNotice({ id: '', message: '' })
+    setOperatingId(id)
+    const endpoints = {
+      recoger: 'recoger',
+      entregar: 'entregar',
+      corregir: 'corregir-entrega',
+    }
+    try {
+      const result = await apiRequest(
+        `/transporte/solicitudes/${encodeURIComponent(id)}/${endpoints[action]}`,
+        { method: 'POST', token: session.token },
+      )
+      setSolicitudes((current) =>
+        current.map((item) =>
+          item.id === id ? mapSolicitudTransporte(result) : item,
+        ),
+      )
+      if (action === 'corregir') {
+        setNotice({
+          id,
+          message: 'Entrega corregida. Marca nuevamente la entrega cuando corresponda.',
+        })
+      }
+    } catch (error) {
+      setErrorApi(error.message)
+    } finally {
+      setOperatingId('')
+    }
+  }
+
+  function textoEstado(estado) {
+    const estados = {
+      DISPONIBLE: 'Disponible',
+      ASIGNADA: 'Asignada',
+      RECOGIDA: 'Recogida',
+      ENTREGADA: 'Entregada',
+    }
+    return estados[estado] || estado
   }
 
   return (
     <main className="access-page section-padding prototipo-page">
       <header className="access-heading">
-        <p className="eyebrow">Logística · Conectado al backend</p>
+        <p className="eyebrow">Logística</p>
         <h1>Solicitudes de transporte</h1>
-        <p>
-          Revisa las solicitudes disponibles registradas en el backend.
-        </p>
       </header>
       {errorApi && (
         <p className="form-error-summary" role="alert">
@@ -72,7 +151,7 @@ function LogisticaDashboardPage() {
               <div className="ruta-card-heading">
                 <span className="lote-badge">{solicitud.categoria}</span>
                 <span className={`ruta-estado ruta-estado-${solicitud.estado.toLowerCase()}`}>
-                  {solicitud.estado === 'DISPONIBLE' ? 'Disponible' : 'Asignada'}
+                  {textoEstado(solicitud.estado)}
                 </span>
               </div>
               <h2>{solicitud.descripcion}</h2>
@@ -98,18 +177,65 @@ function LogisticaDashboardPage() {
               {solicitud.estado === 'DISPONIBLE' ? (
                 <button
                   className="button button-primary"
-                  disabled={acceptingId === solicitud.id}
+                  disabled={operatingId === solicitud.id}
                   onClick={() => aceptarRuta(solicitud.id)}
                   type="button"
                 >
-                  {acceptingId === solicitud.id ? 'Aceptando…' : 'Aceptar ruta'}
+                  {operatingId === solicitud.id ? 'Aceptando…' : 'Aceptar ruta'}
                 </button>
+              ) : solicitud.estado === 'ASIGNADA' ? (
+                <button
+                  className="button button-primary"
+                  disabled={operatingId === solicitud.id}
+                  onClick={() => actualizarEstado(solicitud.id, 'recoger')}
+                  type="button"
+                >
+                  {operatingId === solicitud.id ? 'Registrando…' : 'Marcar recogida'}
+                </button>
+              ) : solicitud.estado === 'RECOGIDA' ? (
+                <>
+                  {notice.id === solicitud.id && (
+                    <p className="form-message" role="status">
+                      {notice.message}
+                    </p>
+                  )}
+                  <button
+                    className="button button-primary"
+                    disabled={operatingId === solicitud.id}
+                    onClick={() => actualizarEstado(solicitud.id, 'entregar')}
+                    type="button"
+                  >
+                    {operatingId === solicitud.id
+                      ? 'Registrando…'
+                      : 'Marcar entrega'}
+                  </button>
+                </>
+              ) : solicitud.estado === 'ENTREGADA' ? (
+                <>
+                  <p className="form-message" role="status">
+                    {solicitud.estadoLote === 'COMPLETADO'
+                      ? 'Recepción confirmada por el comedor.'
+                      : 'Entrega registrada.'}
+                  </p>
+                  {solicitud.estadoLote === 'RESERVADO' &&
+                    solicitud.conductorId === session.userId && (
+                    <button
+                      className="button button-secondary"
+                      disabled={operatingId === solicitud.id}
+                      onClick={() =>
+                        actualizarEstado(solicitud.id, 'corregir')
+                      }
+                      type="button"
+                    >
+                      Corregir entrega
+                    </button>
+                  )}
+                </>
               ) : (
                 <p className="form-message" role="status">
                   Solicitud asignada a tu cuenta.
                 </p>
               )}
-              <span className="lote-origen">Solicitud del backend</span>
             </article>
           ))}
         </section>
