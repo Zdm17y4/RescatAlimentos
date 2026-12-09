@@ -75,7 +75,11 @@ class SqlAlchemyUserRepository:
 class LotRepository(Protocol):
     def add(self, lot: Lot) -> None: ...
 
+    def delete(self, lot: Lot) -> None: ...
+
     def get(self, lot_id: UUID, *, for_update: bool = False) -> Lot | None: ...
+
+    def list_by_donor(self, donor_id: UUID) -> list[Lot]: ...
 
     def list(self, status: LotStatus | None = None) -> list[Lot]: ...
 
@@ -86,6 +90,10 @@ class ReservationRepository(Protocol):
     def get_by_lot(
         self, lot_id: UUID, *, for_update: bool = False
     ) -> Reservation | None: ...
+
+    def list_lots_by_comedor(
+        self, comedor_id: UUID
+    ) -> list[tuple[Lot, TransportStatus | None]]: ...
 
 
 class TransportRepository(Protocol):
@@ -111,11 +119,22 @@ class SqlAlchemyLotRepository:
     def add(self, lot: Lot) -> None:
         self._session.add(lot)
 
+    def delete(self, lot: Lot) -> None:
+        self._session.delete(lot)
+
     def get(self, lot_id: UUID, *, for_update: bool = False) -> Lot | None:
         statement = select(Lot).where(Lot.id == lot_id)
         if for_update:
             statement = statement.with_for_update()
         return self._session.scalar(statement)
+
+    def list_by_donor(self, donor_id: UUID) -> list[Lot]:
+        statement = (
+            select(Lot)
+            .where(Lot.donor_id == donor_id)
+            .order_by(Lot.created_at.desc())
+        )
+        return list(self._session.scalars(statement))
 
     def list(self, status: LotStatus | None = None) -> list[Lot]:
         statement = select(Lot).order_by(Lot.created_at.desc())
@@ -138,6 +157,24 @@ class SqlAlchemyReservationRepository:
         if for_update:
             statement = statement.with_for_update()
         return self._session.scalar(statement)
+
+    def list_lots_by_comedor(
+        self, comedor_id: UUID
+    ) -> list[tuple[Lot, TransportStatus | None]]:
+        statement = (
+            select(Lot, TransportRequest.status)
+            .join(Reservation, Reservation.lot_id == Lot.id)
+            .outerjoin(
+                TransportRequest,
+                TransportRequest.reservation_id == Reservation.id,
+            )
+            .where(Reservation.comedor_id == comedor_id)
+            .order_by(Reservation.created_at.desc())
+        )
+        return [
+            (lot, transport_status)
+            for lot, transport_status in self._session.execute(statement)
+        ]
 
 
 class SqlAlchemyTransportRepository:

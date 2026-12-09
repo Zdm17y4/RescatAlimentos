@@ -196,6 +196,8 @@ class TransportState(Protocol):
 
     def deliver(self, delivered_at: datetime) -> TransportState: ...
 
+    def revert_delivery(self) -> TransportState: ...
+
 
 @dataclass(frozen=True)
 class AvailableTransportState:
@@ -214,6 +216,11 @@ class AvailableTransportState:
     def deliver(self, delivered_at: datetime) -> TransportState:
         raise InvalidTransitionError(
             "La solicitud debe estar recogida antes de marcarla como entregada."
+        )
+
+    def revert_delivery(self) -> TransportState:
+        raise InvalidTransitionError(
+            "Solo se puede corregir una entrega previamente registrada."
         )
 
 
@@ -235,6 +242,11 @@ class AssignedTransportState:
     def deliver(self, delivered_at: datetime) -> TransportState:
         raise InvalidTransitionError(
             "La solicitud debe estar recogida antes de marcarla como entregada."
+        )
+
+    def revert_delivery(self) -> TransportState:
+        raise InvalidTransitionError(
+            "Solo se puede corregir una entrega previamente registrada."
         )
 
 
@@ -259,6 +271,11 @@ class PickedUpTransportState:
             self.driver_id, self.assigned_at, self.picked_up_at, delivered_at
         )
 
+    def revert_delivery(self) -> TransportState:
+        raise InvalidTransitionError(
+            "Solo se puede corregir una entrega previamente registrada."
+        )
+
 
 @dataclass(frozen=True)
 class DeliveredTransportState:
@@ -279,6 +296,11 @@ class DeliveredTransportState:
 
     def deliver(self, delivered_at: datetime) -> TransportState:
         raise InvalidTransitionError("La solicitud ya fue entregada.")
+
+    def revert_delivery(self) -> TransportState:
+        return PickedUpTransportState(
+            self.driver_id, self.assigned_at, self.picked_up_at
+        )
 
 
 def transport_state_for(
@@ -373,3 +395,6 @@ class TransportLifecycle:
 
     def deliver(self) -> None:
         self.state = self.state.deliver(datetime.now(timezone.utc))
+
+    def revert_delivery(self) -> None:
+        self.state = self.state.revert_delivery()

@@ -25,6 +25,7 @@ from app.domain.states import AccountLifecycle, LotLifecycle, TransportLifecycle
 from app.core.security import create_access_token, hash_password, verify_password
 from app.schemas import (
     ConfirmarRecepcionRequest,
+    ComedorReservaRead,
     LoginRequest,
     LoteCreate,
     LoteRead,
@@ -154,6 +155,47 @@ class LoteService:
             return [
                 LoteRead.model_validate(lot)
                 for lot in self._uow.lotes.list(status)
+            ]
+
+    def listar_publicaciones_donante(self, donor_id: UUID) -> list[LoteRead]:
+        with self._uow:
+            return [
+                LoteRead.model_validate(lot)
+                for lot in self._uow.lotes.list_by_donor(donor_id)
+            ]
+
+    def eliminar_publicacion(self, lot_id: UUID, donor_id: UUID) -> None:
+        try:
+            with self._uow:
+                lot = self._uow.lotes.get(lot_id, for_update=True)
+                if lot is None:
+                    raise ResourceNotFoundError("No se encontró el lote.")
+                if lot.donor_id != donor_id:
+                    raise ResourceForbiddenError(
+                        "Solo el donante que publicó el lote puede eliminarlo."
+                    )
+                if lot.status is not LotStatus.DISPONIBLE:
+                    raise ResourceConflictError(
+                        "Solo se pueden eliminar lotes que siguen disponibles."
+                    )
+                self._uow.lotes.delete(lot)
+                self._uow.flush()
+        except PersistenceConflictError as error:
+            raise ResourceConflictError(
+                "No se puede eliminar el lote porque tiene operaciones asociadas."
+            ) from error
+
+    def listar_reservas_comedor(
+        self, comedor_id: UUID
+    ) -> list[ComedorReservaRead]:
+        with self._uow:
+            return [
+                ComedorReservaRead(
+                    lote=LoteRead.model_validate(lot),
+                    transport_status=transport_status,
+                )
+                for lot, transport_status
+                in self._uow.reservas.list_lots_by_comedor(comedor_id)
             ]
 
     def obtener(self, lot_id: UUID) -> LoteRead:
@@ -326,12 +368,19 @@ class TransporteService:
             request_id, driver_id, action="deliver"
         )
 
+    def corregir_entrega(
+        self, request_id: UUID, driver_id: UUID
+    ) -> SolicitudTransporteRead:
+        return self._transition_assigned_request(
+            request_id, driver_id, action="revert_delivery"
+        )
+
     def _transition_assigned_request(
         self,
         request_id: UUID,
         driver_id: UUID,
         *,
-        action: Literal["pick_up", "deliver"],
+        action: Literal["pick_up", "deliver", "revert_delivery"],
     ) -> SolicitudTransporteRead:
         try:
             with self._uow:
@@ -362,8 +411,14 @@ class TransporteService:
                 )
                 if action == "pick_up":
                     lifecycle.pick_up()
-                else:
+                elif action == "deliver":
                     lifecycle.deliver()
+                else:
+                    if lot.status is not LotStatus.RESERVADO:
+                        raise ResourceConflictError(
+                            "No se puede corregir la entrega porque el lote ya fue completado."
+                        )
+                    lifecycle.revert_delivery()
                 request.status = lifecycle.status
                 request.picked_up_at = lifecycle.picked_up_at
                 request.delivered_at = lifecycle.delivered_at
@@ -384,6 +439,7 @@ class TransporteService:
             id=request.id,
             reservation_id=request.reservation_id,
             lot_id=request.lot_id,
+            lot_status=lot.status,
             category=lot.category,
             description=lot.description,
             weight_kg=lot.weight_kg,

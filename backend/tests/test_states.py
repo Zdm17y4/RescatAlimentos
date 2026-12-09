@@ -84,10 +84,14 @@ def test_transport_state_allows_only_assigned_to_picked_up_to_delivered() -> Non
         lifecycle.pick_up()
     with pytest.raises(InvalidTransitionError):
         lifecycle.deliver()
+    with pytest.raises(InvalidTransitionError):
+        lifecycle.revert_delivery()
 
     lifecycle.assign(uuid4())
     with pytest.raises(InvalidTransitionError):
         lifecycle.deliver()
+    with pytest.raises(InvalidTransitionError):
+        lifecycle.revert_delivery()
     lifecycle.pick_up()
 
     assert lifecycle.status is TransportStatus.RECOGIDA
@@ -100,3 +104,12 @@ def test_transport_state_allows_only_assigned_to_picked_up_to_delivered() -> Non
     assert lifecycle.delivered_at is not None
     with pytest.raises(InvalidTransitionError):
         lifecycle.deliver()
+
+    picked_up_at = lifecycle.picked_up_at
+    lifecycle.revert_delivery()
+    assert lifecycle.status is TransportStatus.RECOGIDA
+    assert lifecycle.picked_up_at == picked_up_at
+    assert lifecycle.delivered_at is None
+
+    lifecycle.deliver()
+    assert lifecycle.status is TransportStatus.ENTREGADA

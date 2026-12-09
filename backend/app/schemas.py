@@ -121,6 +121,11 @@ class LoteRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ComedorReservaRead(BaseModel):
+    lote: LoteRead
+    transport_status: TransportStatus | None
+
+
 class ConfirmarRecepcionRequest(BaseModel):
     received_weight_kg: Decimal = Field(
         gt=0, max_digits=10, decimal_places=2
@@ -165,6 +170,7 @@ class SolicitudTransporteRead(BaseModel):
     id: UUID
     reservation_id: UUID
     lot_id: UUID
+    lot_status: LotStatus
     category: str
     description: str
     weight_kg: Decimal
