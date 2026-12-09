@@ -61,6 +61,7 @@ function renderAuthControls() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  window.localStorage.clear()
 })
 
 afterEach(() => {
@@ -85,6 +86,9 @@ describe('AuthProvider', () => {
       role: 'COMEDOR',
       token,
     })
+    expect(window.localStorage.getItem('rescatalimentos-access-token')).toBe(
+      token,
+    )
     expect(apiRequest).toHaveBeenCalledWith('/auth/login', {
       method: 'POST',
       body: { email: 'user@example.test', password: 'password' },
@@ -92,6 +96,42 @@ describe('AuthProvider', () => {
 
     fireEvent.click(screen.getByText('Log out'))
     expect(screen.getByTestId('session').textContent).toBe('signed out')
+    expect(
+      window.localStorage.getItem('rescatalimentos-access-token'),
+    ).toBeNull()
+  })
+
+  it('restaura una sesión válida guardada al cargar la aplicación', () => {
+    const token = createToken({
+      sub: 'user-1',
+      role: 'COMEDOR',
+      exp: Math.floor(Date.now() / 1000) + 60,
+    })
+    window.localStorage.setItem('rescatalimentos-access-token', token)
+
+    renderAuthControls()
+
+    expect(JSON.parse(screen.getByTestId('session').textContent)).toEqual({
+      userId: 'user-1',
+      role: 'COMEDOR',
+      token,
+    })
+  })
+
+  it('descarta una sesión guardada cuyo token ya venció', () => {
+    const token = createToken({
+      sub: 'user-1',
+      role: 'COMEDOR',
+      exp: Math.floor(Date.now() / 1000) - 60,
+    })
+    window.localStorage.setItem('rescatalimentos-access-token', token)
+
+    renderAuthControls()
+
+    expect(screen.getByTestId('session').textContent).toBe('signed out')
+    expect(
+      window.localStorage.getItem('rescatalimentos-access-token'),
+    ).toBeNull()
   })
 
   it('envía registros al endpoint de autenticación', async () => {
