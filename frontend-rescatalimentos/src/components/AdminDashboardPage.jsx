@@ -8,6 +8,9 @@ function AdminDashboardPage() {
   const [loading, setLoading] = useState(true)
   const [errorApi, setErrorApi] = useState('')
   const [processingId, setProcessingId] = useState('')
+  const [report, setReport] = useState(null)
+  const [reportLoading, setReportLoading] = useState(true)
+  const [reportError, setReportError] = useState('')
   const pendientes = usuarios.filter(
     (usuario) => usuario.estado === 'PENDIENTE',
   ).length
@@ -23,6 +26,23 @@ function AdminDashboardPage() {
       })
       .finally(() => {
         if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [session.token])
+
+  useEffect(() => {
+    let active = true
+    apiRequest('/admin/reportes', { token: session.token })
+      .then((result) => {
+        if (active) setReport(result)
+      })
+      .catch((error) => {
+        if (active) setReportError(error.message)
+      })
+      .finally(() => {
+        if (active) setReportLoading(false)
       })
     return () => {
       active = false
@@ -75,6 +95,61 @@ function AdminDashboardPage() {
           <span>Solicitudes pendientes</span>
           <strong>{pendientes}</strong>
         </article>
+      </section>
+
+      <section
+        aria-labelledby="admin-reportes-titulo"
+        className="admin-reportes"
+      >
+        <div className="admin-solicitudes-heading">
+          <h2 id="admin-reportes-titulo">Reportes operativos</h2>
+          <p>Datos persistidos de lotes completados y recepción confirmada.</p>
+        </div>
+        {reportError && (
+          <p className="form-error-summary" role="alert">
+            No se pudieron cargar los reportes: {reportError}
+          </p>
+        )}
+        {reportLoading ? (
+          <p role="status">Cargando reportes…</p>
+        ) : report ? (
+          <div aria-label="Métricas operativas" className="admin-metricas">
+            <article className="admin-metrica">
+              <span>Lotes completados</span>
+              <strong>{report.completed_lots}</strong>
+            </article>
+            <article className="admin-metrica">
+              <span>Kilogramos declarados</span>
+              <strong>
+                {Number(report.declared_weight_kg).toLocaleString('es-PE', {
+                  maximumFractionDigits: 2,
+                })}{' '}
+                kg
+              </strong>
+            </article>
+            <article className="admin-metrica">
+              <span>Kilogramos recibidos</span>
+              <strong>
+                {Number(report.received_weight_kg).toLocaleString('es-PE', {
+                  maximumFractionDigits: 2,
+                })}{' '}
+                kg
+              </strong>
+            </article>
+            <article className="admin-metrica">
+              <span>Promedio publicación a confirmación</span>
+              <strong>
+                {report.average_confirmation_minutes === null
+                  ? 'Sin datos'
+                  : `${Number(
+                      report.average_confirmation_minutes,
+                    ).toLocaleString('es-PE', {
+                      maximumFractionDigits: 2,
+                    })} min`}
+              </strong>
+            </article>
+          </div>
+        ) : null}
       </section>
 
       <section aria-labelledby="admin-solicitudes-titulo" className="admin-solicitudes">

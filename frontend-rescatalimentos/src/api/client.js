@@ -21,7 +21,10 @@ function getErrorMessage(payload, status) {
 
 export async function apiRequest(path, { method = 'GET', token, body } = {}) {
   const headers = new Headers({ Accept: 'application/json' })
-  if (body !== undefined) headers.set('Content-Type', 'application/json')
+  const isFormData = body instanceof FormData
+  if (body !== undefined && !isFormData) {
+    headers.set('Content-Type', 'application/json')
+  }
   if (token) headers.set('Authorization', `Bearer ${token}`)
 
   let response
@@ -29,7 +32,12 @@ export async function apiRequest(path, { method = 'GET', token, body } = {}) {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body:
+        body === undefined
+          ? undefined
+          : isFormData
+            ? body
+            : JSON.stringify(body),
     })
   } catch (error) {
     if (error instanceof TypeError) {

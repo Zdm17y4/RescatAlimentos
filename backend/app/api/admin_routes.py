@@ -5,8 +5,8 @@ from fastapi import APIRouter, Depends
 
 from app.api.dependencies import AuthenticatedActor, require_role
 from app.db.models import UserRole
-from app.schemas import RechazoRequest, UsuarioRead
-from app.services import AdminUserService
+from app.schemas import RechazoRequest, ReportesOperativosRead, UsuarioRead
+from app.services import AdminReportService, AdminUserService
 from app.unit_of_work import UnitOfWork, get_unit_of_work
 
 router = APIRouter(
@@ -17,6 +17,10 @@ UowDependency = Annotated[UnitOfWork, Depends(get_unit_of_work)]
 AdminDependency = Annotated[
     AuthenticatedActor, Depends(require_role(UserRole.ADMIN))
 ]
+reports_router = APIRouter(
+    prefix="/api/v1/admin/reportes",
+    tags=["Reportes operativos"],
+)
 
 
 @router.get(
@@ -31,6 +35,20 @@ def list_pending_users(
     uow: UowDependency, _: AdminDependency
 ) -> list[UsuarioRead]:
     return AdminUserService(uow).list_pending()
+
+
+@reports_router.get(
+    "",
+    response_model=ReportesOperativosRead,
+    responses={
+        401: {"description": "Se requiere un access token válido."},
+        403: {"description": "El usuario debe tener rol ADMIN."},
+    },
+)
+def get_operational_report(
+    uow: UowDependency, _: AdminDependency
+) -> ReportesOperativosRead:
+    return AdminReportService(uow).get_operational_report()
 
 
 @router.post(

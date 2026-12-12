@@ -1,14 +1,28 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.dependencies import (
     AuthenticatedActor,
-    get_current_actor,
     require_role,
 )
 from app.db.models import LotStatus, UserRole
+from app.domain.errors import ResourceConflictError
+from app.image_storage import ImageUploadError, store_image
 from app.schemas import (
     ConfirmarRecepcionRequest,
     ComedorReservaRead,
@@ -37,6 +51,63 @@ def crear_lote(
     actor: Annotated[AuthenticatedActor, Depends(require_role(UserRole.DONANTE))],
 ) -> LoteRead:
     return LoteService(uow).crear(data, actor.user_id)
+
+
+@router.post(
+    "/lotes/imagen",
+    response_model=LoteRead,
+    status_code=status.HTTP_201_CREATED,
+    tags=["Lotes"],
+)
+def crear_lote_con_imagen(
+    request: Request,
+    uow: UowDependency,
+    actor: Annotated[AuthenticatedActor, Depends(require_role(UserRole.DONANTE))],
+    image_file: UploadFile = File(...),
+    category: str = Form(...),
+    description: str = Form(...),
+    weight_kg: str = Form(...),
+    expires_at: str = Form(...),
+    requires_cold_chain: bool = Form(False),
+    pickup_address: str = Form(...),
+    image_url: str | None = Form(None),
+) -> LoteRead:
+    if image_url and image_url.strip():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Proporciona una URL o sube un archivo, no ambos.",
+        )
+    try:
+        data = LoteCreate.model_validate(
+            {
+                "category": category,
+                "description": description,
+                "weight_kg": weight_kg,
+                "expires_at": expires_at,
+                "requires_cold_chain": requires_cold_chain,
+                "pickup_address": pickup_address,
+            }
+        )
+    except ValidationError as error:
+        raise RequestValidationError(
+            error.errors(include_context=False)
+        ) from error
+
+    try:
+        image_path, image_url = store_image(
+            image_file, request.app.state.uploads_directory
+        )
+    except ImageUploadError as error:
+        raise HTTPException(
+            status_code=error.status_code, detail=str(error)
+        ) from error
+
+    data = data.model_copy(update={"image_url": image_url})
+    try:
+        return LoteService(uow).crear(data, actor.user_id)
+    except (ResourceConflictError, SQLAlchemyError):
+        image_path.unlink(missing_ok=True)
+        raise
 
 
 @router.get(

@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from typing import Protocol
 from uuid import UUID
 
@@ -81,6 +83,8 @@ class LotRepository(Protocol):
 
     def list_by_donor(self, donor_id: UUID) -> list[Lot]: ...
 
+    def list_completed_with_receipts(self) -> list[Lot]: ...
+
     def list(self, status: LotStatus | None = None) -> list[Lot]: ...
 
 
@@ -140,6 +144,18 @@ class SqlAlchemyLotRepository:
         statement = select(Lot).order_by(Lot.created_at.desc())
         if status is not None:
             statement = statement.where(Lot.status == status)
+        return list(self._session.scalars(statement))
+
+    def list_completed_with_receipts(self) -> list[Lot]:
+        statement = (
+            select(Lot)
+            .where(
+                Lot.status == LotStatus.COMPLETADO,
+                Lot.received_weight_kg.is_not(None),
+                Lot.confirmed_at.is_not(None),
+            )
+            .order_by(Lot.created_at.asc())
+        )
         return list(self._session.scalars(statement))
 
 

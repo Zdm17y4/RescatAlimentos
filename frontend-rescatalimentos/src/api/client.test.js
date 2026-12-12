@@ -47,6 +47,18 @@ describe('apiRequest', () => {
     expect(options.body).toBe('{"category":"Frescos"}')
   })
 
+  it('envía FormData sin fijar manualmente el content type', async () => {
+    const fetchMock = mockResponse({ text: JSON.stringify({ id: 'lot-1' }) })
+    const body = new FormData()
+    body.append('description', 'Verduras')
+
+    await apiRequest('/lotes/imagen', { method: 'POST', body })
+
+    const [, options] = fetchMock.mock.calls[0]
+    expect(options.body).toBe(body)
+    expect(options.headers.has('Content-Type')).toBe(false)
+  })
+
   it.each([
     [{ detail: 'Conflicto' }, 'Conflicto'],
     [{ detail: [{ msg: 'Campo requerido' }, {}] }, 'Campo requerido'],

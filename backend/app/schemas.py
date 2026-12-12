@@ -10,11 +10,14 @@ from pydantic import (
     EmailStr,
     Field,
     HttpUrl,
+    TypeAdapter,
     field_validator,
     model_validator,
 )
 
 from app.db.models import AccountStatus, LotStatus, TransportStatus, UserRole
+
+http_url_adapter = TypeAdapter(HttpUrl)
 
 
 class RegistroRequest(BaseModel):
@@ -82,7 +85,7 @@ class LoteCreate(BaseModel):
     expires_at: datetime
     requires_cold_chain: bool = False
     pickup_address: str = Field(min_length=1, max_length=500)
-    image_url: HttpUrl | None = None
+    image_url: str | None = Field(default=None, max_length=2048)
 
     @field_validator("expires_at")
     @classmethod
@@ -100,6 +103,22 @@ class LoteCreate(BaseModel):
         if not normalized:
             raise ValueError("El campo no puede estar vacío.")
         return normalized
+
+    @field_validator("image_url")
+    @classmethod
+    def validate_image_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if value.startswith("/uploads/"):
+            return value
+        return str(http_url_adapter.validate_python(value))
+
+
+class ReportesOperativosRead(BaseModel):
+    completed_lots: int
+    declared_weight_kg: Decimal
+    received_weight_kg: Decimal
+    average_confirmation_minutes: Decimal | None
 
 
 class LoteRead(BaseModel):

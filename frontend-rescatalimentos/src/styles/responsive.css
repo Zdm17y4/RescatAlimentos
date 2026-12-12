@@ -221,6 +221,8 @@
   .topbar-inner {
     min-height: 42px;
     font-size: 11px;
+    flex-wrap: wrap;
+    padding-block: 8px;
   }
 
   .topbar-inner > p {
@@ -230,6 +232,13 @@
 
   .account-actions {
     gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .account-session-status {
+    flex-basis: 100%;
+    text-align: right;
   }
 
   .account-actions button {

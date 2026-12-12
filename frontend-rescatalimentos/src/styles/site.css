@@ -41,6 +41,13 @@
   gap: 10px;
 }
 
+.account-session-status {
+  color: var(--white);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .account-actions button {
   min-height: 30px;
   padding: 5px 14px;

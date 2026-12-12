@@ -283,6 +283,20 @@
   margin: 0 auto 30px;
 }
 
+.admin-reportes {
+  width: min(100%, 1180px);
+  margin: 0 auto 36px;
+}
+
+.admin-reportes .admin-metricas {
+  width: 100%;
+}
+
+.admin-reportes .admin-solicitudes-heading p {
+  margin: 8px 0 0;
+  color: var(--text);
+}
+
 .admin-metrica {
   display: grid;
   gap: 10px;

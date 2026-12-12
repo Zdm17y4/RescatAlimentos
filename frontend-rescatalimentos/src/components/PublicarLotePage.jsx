@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { apiRequest, mapLote } from '../api/client.js'
 import { useAuth } from '../context/useAuth.js'
 
 const categorias = ['Frescos', 'Lácteos', 'Carnes', 'Abarrotes']
+const maxImageSizeBytes = 5 * 1024 * 1024
+const allowedImageTypes = ['image/jpeg', 'image/png', 'image/webp']
 const valoresIniciales = {
   categoria: '',
   descripcion: '',
@@ -34,6 +36,14 @@ function PublicarLotePage() {
   const [publicaciones, setPublicaciones] = useState([])
   const [cargandoPublicaciones, setCargandoPublicaciones] = useState(true)
   const [eliminandoId, setEliminandoId] = useState('')
+  const [imageFile, setImageFile] = useState(null)
+  const [imagePreview, setImagePreview] = useState('')
+  const imageFileInput = useRef(null)
+
+  useEffect(() => {
+    if (!imagePreview) return undefined
+    return () => URL.revokeObjectURL(imagePreview)
+  }, [imagePreview])
 
   useEffect(() => {
     let active = true
@@ -58,8 +68,44 @@ function PublicarLotePage() {
       ...actuales,
       [name]: type === 'checkbox' ? checked : value,
     }))
-    setErrores((actuales) => ({ ...actuales, [name]: '' }))
+    setErrores((actuales) => ({
+      ...actuales,
+      [name]: '',
+      ...(name === 'imageUrl' ? { imageFile: '' } : {}),
+    }))
     setMensaje('')
+  }
+
+  function seleccionarImagen(evento) {
+    const file = evento.target.files?.[0] || null
+    if (!file) {
+      setImageFile(null)
+      setImagePreview('')
+      return
+    }
+    if (file.size > maxImageSizeBytes) {
+      setImageFile(null)
+      setImagePreview('')
+      evento.target.value = ''
+      setErrores((actuales) => ({
+        ...actuales,
+        imageFile: 'La imagen no puede superar 5 MiB.',
+      }))
+      return
+    }
+    if (!allowedImageTypes.includes(file.type)) {
+      setImageFile(null)
+      setImagePreview('')
+      evento.target.value = ''
+      setErrores((actuales) => ({
+        ...actuales,
+        imageFile: 'El archivo debe ser JPEG, PNG o WebP.',
+      }))
+      return
+    }
+    setErrores((actuales) => ({ ...actuales, imageFile: '' }))
+    setImageFile(file)
+    setImagePreview(URL.createObjectURL(file))
   }
 
   function validarFormulario() {
@@ -95,6 +141,13 @@ function PublicarLotePage() {
         nuevosErrores.imageUrl = 'Ingresa una URL de imagen válida (http o https).'
       }
     }
+    if (imageFile && valores.imageUrl.trim()) {
+      nuevosErrores.imageFile = 'Elige una URL o un archivo, no ambos.'
+      nuevosErrores.imageUrl = 'Elige una URL o un archivo, no ambos.'
+    }
+    if (errores.imageFile && !imageFile) {
+      nuevosErrores.imageFile = errores.imageFile
+    }
     setErrores(nuevosErrores)
     return Object.keys(nuevosErrores).length === 0
   }
@@ -110,22 +163,35 @@ function PublicarLotePage() {
 
     setPublicando(true)
     try {
-      const createdLot = await apiRequest('/lotes', {
+      const lotValues = {
+        category: valores.categoria,
+        description: valores.descripcion.trim(),
+        weight_kg: Number(valores.pesoKg),
+        expires_at: new Date(valores.vencimiento).toISOString(),
+        requires_cold_chain: valores.requiereFrio,
+        pickup_address: valores.pickupAddress.trim(),
+      }
+      let endpoint = '/lotes'
+      let body = { ...lotValues, image_url: valores.imageUrl.trim() || null }
+      if (imageFile) {
+        endpoint = '/lotes/imagen'
+        body = new FormData()
+        Object.entries(lotValues).forEach(([name, value]) => {
+          body.append(name, String(value))
+        })
+        body.append('image_file', imageFile)
+      }
+      const createdLot = await apiRequest(endpoint, {
         method: 'POST',
         token: session.token,
-        body: {
-          category: valores.categoria,
-          description: valores.descripcion.trim(),
-          weight_kg: Number(valores.pesoKg),
-          expires_at: new Date(valores.vencimiento).toISOString(),
-          requires_cold_chain: valores.requiereFrio,
-          pickup_address: valores.pickupAddress.trim(),
-          image_url: valores.imageUrl.trim() || null,
-        },
+        body,
       })
       setPublicaciones((current) => [mapLote(createdLot), ...current])
       setMensaje('Lote publicado correctamente y guardado en el backend.')
       setValores(valoresIniciales)
+      setImageFile(null)
+      setImagePreview('')
+      if (imageFileInput.current) imageFileInput.current.value = ''
       setErrores({})
     } catch (error) {
       setErrorApi(error.message)
@@ -323,7 +389,7 @@ function PublicarLotePage() {
             </label>
 
             <label className="lote-campo" htmlFor="imageUrl">
-              URL de fotografía (opcional)
+              URL de fotografía (opcional si subes un archivo)
               <input
                 aria-describedby={campoConError('imageUrl')}
                 aria-invalid={Boolean(errores.imageUrl)}
@@ -340,6 +406,24 @@ function PublicarLotePage() {
                 </span>
               )}
             </label>
+            <label className="lote-campo" htmlFor="imageFile">
+              O sube una fotografía (JPEG, PNG o WebP; máximo 5 MiB)
+              <input
+                accept="image/jpeg,image/png,image/webp"
+                aria-describedby={campoConError('imageFile')}
+                aria-invalid={Boolean(errores.imageFile)}
+                id="imageFile"
+                name="imageFile"
+                onChange={seleccionarImagen}
+                ref={imageFileInput}
+                type="file"
+              />
+              {errores.imageFile && (
+                <span className="field-error" id="imageFile-error">
+                  {errores.imageFile}
+                </span>
+              )}
+            </label>
             <button
               className="button button-primary"
               disabled={publicando}
@@ -353,8 +437,11 @@ function PublicarLotePage() {
         <aside aria-label="Vista previa del lote" className="prototipo-preview">
           <p className="eyebrow">Así lo verá un comedor</p>
           <article className="lote-card lote-preview-card">
-            {valores.imageUrl ? (
-              <img alt={`Vista previa de ${valores.descripcion || 'la fotografía del lote'}`} src={valores.imageUrl} />
+            {imagePreview || valores.imageUrl ? (
+              <img
+                alt={`Vista previa de ${valores.descripcion || 'la fotografía del lote'}`}
+                src={imagePreview || valores.imageUrl}
+              />
             ) : (
               <div aria-hidden="true" className="lote-imagen-vacia">
                 Sin fotografía

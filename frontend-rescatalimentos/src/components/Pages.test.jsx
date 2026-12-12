@@ -7,6 +7,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import Header from './Header.jsx'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { ApiError, apiRequest } from '../api/client.js'
 import { AuthContext } from '../context/authContext.js'
@@ -101,6 +102,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
@@ -259,9 +261,12 @@ describe('publicación de lotes', () => {
     fireEvent.change(screen.getByLabelText('Dirección de recojo'), {
       target: { value: 'Mercado Central' },
     })
-    fireEvent.change(screen.getByLabelText('URL de fotografía (opcional)'), {
+    fireEvent.change(
+      screen.getByLabelText('URL de fotografía (opcional si subes un archivo)'),
+      {
       target: { value: 'https://example.test/lot.jpg' },
-    })
+      },
+    )
     fireEvent.click(screen.getByLabelText('Este lote requiere cadena de frío'))
     fireEvent.click(screen.getByRole('button', { name: 'Publicar lote' }))
 
@@ -281,6 +286,49 @@ describe('publicación de lotes', () => {
         }),
       }),
     )
+  })
+
+  it('sube una imagen permitida junto con la publicación', async () => {
+    vi.stubGlobal('URL', {
+      createObjectURL: vi.fn(() => 'blob:imagen'),
+      revokeObjectURL: vi.fn(),
+    })
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(createLot({ image_url: '/uploads/image.png' }))
+    renderWithAuth(<PublicarLotePage />)
+
+    fireEvent.change(screen.getByLabelText('Categoría'), {
+      target: { value: 'Frescos' },
+    })
+    fireEvent.change(screen.getByLabelText('Nombre o descripción breve'), {
+      target: { value: 'Verduras frescas' },
+    })
+    fireEvent.change(screen.getByLabelText('Peso (kg)'), {
+      target: { value: '12.5' },
+    })
+    fireEvent.change(screen.getByLabelText('Fecha y hora de vencimiento'), {
+      target: {
+        value: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000)
+          .toISOString()
+          .slice(0, 16),
+      },
+    })
+    fireEvent.change(screen.getByLabelText('Dirección de recojo'), {
+      target: { value: 'Mercado Central' },
+    })
+    const image = new File(['imagen'], 'alimentos.png', { type: 'image/png' })
+    fireEvent.change(screen.getByLabelText(/O sube una fotografía/), {
+      target: { files: [image] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Publicar lote' }))
+
+    await screen.findByText(/Lote publicado correctamente/i)
+    const [path, options] = vi.mocked(apiRequest).mock.calls[1]
+    expect(path).toBe('/lotes/imagen')
+    expect(options.body).toBeInstanceOf(FormData)
+    expect(options.body.get('image_file')).toBe(image)
+    expect(options.body.get('pickup_address')).toBe('Mercado Central')
   })
 
   it('elimina sus lotes disponibles y conserva los reservados o completados', async () => {
@@ -550,6 +598,13 @@ describe('operaciones de comedor', () => {
 })
 
 describe('paneles de operaciones', () => {
+  const operationalReport = {
+    completed_lots: 2,
+    declared_weight_kg: '20.50',
+    received_weight_kg: '18.75',
+    average_confirmation_minutes: '90.00',
+  }
+
   it('aprueba una cuenta pendiente desde administración', async () => {
     vi.mocked(apiRequest)
       .mockResolvedValueOnce([
@@ -561,10 +616,21 @@ describe('paneles de operaciones', () => {
           address: null,
         },
       ])
+      .mockResolvedValueOnce(operationalReport)
       .mockResolvedValueOnce({ id: 'user-1' })
     renderWithAuth(<AdminDashboardPage />)
 
     await screen.findByText('comedor@example.test')
+    await screen.findByText('Reportes operativos')
+    const declaredMetric = screen
+      .getByText('Kilogramos declarados')
+      .closest('article')
+    const receivedMetric = screen
+      .getByText('Kilogramos recibidos')
+      .closest('article')
+    expect(declaredMetric.textContent).toContain('20.5 kg')
+    expect(receivedMetric.textContent).toContain('18.75 kg')
+    expect(screen.getByText('90 min')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Aprobar' }))
     await waitFor(() => {
       expect(screen.getByText('No hay cuentas pendientes de revisión.')).toBeTruthy()
@@ -583,6 +649,7 @@ describe('paneles de operaciones', () => {
           address: null,
         },
       ])
+      .mockResolvedValueOnce(operationalReport)
       .mockRejectedValueOnce(
         new ApiError('La cuenta ya fue procesada.', 409),
       )
@@ -629,6 +696,20 @@ describe('paneles de operaciones', () => {
       '/transporte/solicitudes/transport-1/aceptacion',
       expect.objectContaining({ method: 'POST', token: session.token }),
     )
+  })
+
+  describe('indicador de sesión del encabezado', () => {
+    it('muestra el estado de autenticación actual', () => {
+      const { rerender } = render(
+        <Header sesionActiva={false} onAuth={vi.fn()} onLogout={vi.fn()} />,
+      )
+      expect(screen.getByText('Sin iniciar sesión')).toBeTruthy()
+
+      rerender(
+        <Header sesionActiva onAuth={vi.fn()} onLogout={vi.fn()} />,
+      )
+      expect(screen.getByText('Sesión iniciada')).toBeTruthy()
+    })
   })
 
   it('permite recoger y entregar una ruta asignada en secuencia', async () => {

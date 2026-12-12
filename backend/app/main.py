@@ -1,14 +1,16 @@
 from contextlib import asynccontextmanager
 import logging
+from pathlib import Path
 from typing import AsyncIterator
 
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import create_engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
-from app.api.admin_routes import router as admin_router
+from app.api.admin_routes import reports_router, router as admin_router
 from app.api.auth_routes import router as auth_router
 from app.api.routes import router
 from app.core.config import get_settings
@@ -25,8 +27,13 @@ from app.domain.errors import (
 logger = logging.getLogger(__name__)
 
 
-def create_app(database_url: str | None = None) -> FastAPI:
+def create_app(
+    database_url: str | None = None,
+    upload_directory: Path | None = None,
+) -> FastAPI:
     resolved_database_url = database_url or get_settings().database_url
+    uploads_directory = upload_directory or get_settings().uploads_dir
+    uploads_directory.mkdir(parents=True, exist_ok=True)
     engine = create_engine(resolved_database_url, pool_pre_ping=True)
     session_factory = sessionmaker(
         bind=engine,
@@ -47,9 +54,16 @@ def create_app(database_url: str | None = None) -> FastAPI:
     )
     app.state.engine = engine
     app.state.session_factory = session_factory
+    app.state.uploads_directory = uploads_directory
     app.include_router(router)
     app.include_router(auth_router)
     app.include_router(admin_router)
+    app.include_router(reports_router)
+    app.mount(
+        "/uploads",
+        StaticFiles(directory=uploads_directory),
+        name="uploads",
+    )
 
     @app.exception_handler(ResourceNotFoundError)
     async def not_found_handler(

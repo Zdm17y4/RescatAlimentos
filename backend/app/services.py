@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -34,6 +35,7 @@ from app.schemas import (
     UsuarioRead,
     ReservaCreate,
     ReservaRead,
+    ReportesOperativosRead,
     SolicitudTransporteRead,
 )
 from app.unit_of_work import UnitOfWork
@@ -120,6 +122,48 @@ class AdminUserService:
                 return UsuarioRead.model_validate(user)
         except InvalidTransitionError as error:
             raise ResourceConflictError(str(error)) from error
+
+
+class AdminReportService:
+    def __init__(self, uow: UnitOfWork) -> None:
+        self._uow = uow
+
+    def get_operational_report(self) -> ReportesOperativosRead:
+        with self._uow:
+            completed_lots = self._uow.lotes.list_completed_with_receipts()
+
+        durations_seconds = []
+        for lot in completed_lots:
+            published_at = lot.created_at
+            confirmed_at = lot.confirmed_at
+            if published_at.tzinfo is None:
+                published_at = published_at.replace(tzinfo=timezone.utc)
+            if confirmed_at.tzinfo is None:
+                confirmed_at = confirmed_at.replace(tzinfo=timezone.utc)
+            duration_seconds = (
+                confirmed_at.astimezone(timezone.utc)
+                - published_at.astimezone(timezone.utc)
+            ).total_seconds()
+            if duration_seconds >= 0:
+                durations_seconds.append(duration_seconds)
+
+        average_minutes = (
+            Decimal(str(sum(durations_seconds) / len(durations_seconds) / 60))
+            .quantize(Decimal("0.01"))
+            if durations_seconds
+            else None
+        )
+        return ReportesOperativosRead(
+            completed_lots=len(completed_lots),
+            declared_weight_kg=sum(
+                (lot.weight_kg for lot in completed_lots), Decimal("0")
+            ),
+            received_weight_kg=sum(
+                (lot.received_weight_kg for lot in completed_lots),
+                Decimal("0"),
+            ),
+            average_confirmation_minutes=average_minutes,
+        )
 
 
 class LoteService:

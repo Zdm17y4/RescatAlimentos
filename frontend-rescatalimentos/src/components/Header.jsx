@@ -103,6 +103,9 @@ function Header({ onAuth, sesionActiva, onLogout }) {
         <div className="topbar-inner">
           <p>Juntos rescatamos alimentos y cuidamos nuestro planeta.</p>
           <div className="account-actions">
+            <span aria-live="polite" className="account-session-status">
+              {sesionActiva ? 'Sesión iniciada' : 'Sin iniciar sesión'}
+            </span>
             {sesionActiva ? (
               <button type="button" onClick={onLogout}>
                 Cerrar sesión
