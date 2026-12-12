@@ -1,0 +1,13 @@
+[run]
+branch = True
+source = app
+omit =
+    */tests/*
+    */test_*.py
+    */__pycache__/*
+
+[report]
+omit =
+    */tests/*
+    */test_*.py
+    */__pycache__/*
